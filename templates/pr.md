@@ -57,6 +57,13 @@ All results must reference **the same current PR HEAD SHA**.
 - Docs changed: [link or not required]
 - Reusable knowledge/decisions captured: [link or not required]
 
+## Mode-specific final review
+
+- Mode: [Issue / Mission]
+- For **Issue Mode**: all mandatory child AC evidence and reviewer/UT/E2E/Docs results match the current PR HEAD.
+- For **Mission Mode**: link the **parent Mission Issue**, approved design/plan revision, required child Issue evidence, approved integration strategy, and **final combined candidate SHA**. Product-level Mission ACs, independent integration review, UT/E2E/Doc checks must PASS **again on that combined SHA**.
+- No automatic merge or deploy even if Issue/Mission has reached Verified. A real confirmed merge is required for Done.
+
 ## Human decision
 
 - Gate result: **NOT READY** until all G0~G6 PASS.
