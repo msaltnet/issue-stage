@@ -52,13 +52,19 @@ flowchart TB
 - **Docs**: 장기간 재사용할 아키텍처 결정, API 계약, 운영 절차, 검증 기준. Run별 로그를 쌓는 장소가 아니다.
 - **No second Task Ledger**: 실행 대기/수행/중단 상태는 Git/CI 증거에서 재구성. 불가피한 조정 토큰은 임시 기술 상태일 뿐 목표의 정본이 아니다.
 
-## 4. Two-level orchestration
+## 4. Three-level orchestration: Portfolio / Mission / Issue
+
+**Mission decision (미션별 계획 상태):** 상위 Mission Issue와 승인된 Design PR/Plan revision, 하위 Issue 의존성·결과·통합 전략·남은 예산을 읽는다. 설계가 승인되지 않았다면 PRD/TRD·검토 단계만 후보로 제안한다. 승인 후에는 의존성·용량·보안 조건을 충족하는 Child Issue를 실행 가능 집합에 넣는다. 기존 Child가 Verified라도 미병합이면 **승인된 격리 통합 참조(Integration branch 또는 Stacked Draft PR)** 를 기준으로만 후속 작업한다. 통합된 최종 SHA는 별도로 Mission 전체 UT/E2E/Docs 검증한다.
 
 **Portfolio decision (매 Dispatch)**: 승인 Issue + 열린 PR + 차단된 의존성 + 모델 가용성 + 동시성 제한을 모아 서로 충돌하지 않는 실행 후보를 선택한다. 높은 우선순위, 완료 임박 검증, 공정성/노후도를 고려하고 한 프로젝트 독점을 막는다.
 
 **Issue decision (매 Run 직전)**: 현재 Issue 승인 revision 및 Docs와 PR HEAD, CI/Reviewer 결과를 읽고 **IMPLEMENT / FIX / VERIFY / REVIEW / REPORT / WAIT / NEEDS_INPUT / NEEDS_REVIEW / STOP** 중 한 가지를 고른다.
 
 다음 Run은 이전 Run의 제안을 그대로 실행하지 않고 다시 **최신 상태**에서 판단한다. 오래된 스냅샷/이동된 HEAD/요건 변경/취소된 승인은 fail-closed.
+
+**Mission의 장기 상태는 별도 DB가 아니라 상위 Git Issue + 버전 고정 Docs + 하위 Issue/PR/CI의 증거로 재구성**한다. 각 유한 Run 시작 시 세 수준을 다시 조회한다. Mission 변경/범위 변경은 인간의 설계 재승인을 요구한다.
+
+[Mission 계약](mission-mode.md) · [두 사용 시나리오](use-cases.md)
 
 ## 5. 병렬성 및 점유
 

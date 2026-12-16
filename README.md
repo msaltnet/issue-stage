@@ -16,7 +16,20 @@
 - **Durable by Git**: 목표는 Issue, 변경 후보는 PR/Commit, 실행 증거는 CI/Issue Summary, 재사용할 지식은 Markdown Docs.
 - **On-prem by policy**: 실제 회사 코드·키·로그·모델 정보는 사내 승인된 Git/CI/LLM 경계 밖으로 보내지 않는다.
 
-## 운영 흐름
+## 두 가지 핵심 사용 시나리오
+
+| 모드 | 시작점 | 최종 결과 | 주요 특징 |
+| --- | --- | --- | --- |
+| **Issue Mode** | 이미 정의된 버그·기능·개선 Issue | 검증된 Draft PR, 사람 승인 후 병합 | **Idea → Ready → Implemented → Reviewed → Verified → Done**; 독립 Reviewer와 UT/E2E/Docs 병렬 검증 |
+| **Mission Mode** | 제품 또는 큰 기능의 목표 | 설계 문서, 승인된 Child Issue 계획, 통합 구현/QA, 최종 승인 PR | **요구사항·아키텍처 설계 → Design Gate(사람 승인) → 의존성 순차 실행 → 전체 통합 검증**; 여러 밤에 걸쳐 계속 진행 |
+
+Mission Mode는 별도 프레임워크가 아니다. **Mission = 상위 Issue + 승인된 PRD/TRD/작업 계획 + 연결된 하위 Issues**이며, 각 하위 작업은 동일한 Issue Mode와 Quality Gates를 재사용한다. 독립 작업은 병렬, 선행 의존성이 있는 작업은 순차적으로 진행한다. 최종 Mission 완료는 **통합된 최종 SHA에서 독립 리뷰와 UT/E2E/Docs 전체 PASS**를 별도 확인해야 한다.
+
+**시작하기:** [두 모드의 목표·예시](docs/use-cases.md) · [지금 수동으로 사용하는 방법 / 향후 자동 실행 방법](docs/getting-started.md) · [Mission 실행 계약](docs/mission-mode.md)
+
+> **현재 사용 가능 범위:** Markdown 템플릿을 활용한 **수동 GitHub Issue/PR/CI 관리**. 자동 오케스트레이터, CI Agent, Mission Night Loop는 아직 미구현이다. 실행 가능한 IssueStage CLI 명령은 제공하지 않는다.
+
+## Issue Mode 공통 운영 흐름
 
 1. **낮**: Director가 프로젝트마다 Issue에 Goal, Scope, Acceptance Criteria, 의존성, 예산을 쓰고 실행 대상·버전을 승인.
 2. **야간 시작**: 중앙 CI Dispatcher가 허용된 프로젝트의 Issue/PR/CI/Docs 현황을 조회해 작업별 우선순위와 GPU/LLM 여유량 평가.
@@ -47,6 +60,10 @@ Reviewed 상태가 되면 **UT Verified / E2E Verified / Doc Verified**의 세 �
 
 ## 최종 성공 기준
 
+- **Issue Mode**: 독립 에이전트 역할과 객관적 CI/AC 검증으로 개별 변경을 현 SHA 기준 Verified까지 도달하게 하고 사람 승인 후 Done.
+- **Mission Mode**: 설계/계획을 먼저 검토·승인하고, 여러 유한 야간 실행에서 Child Issue들을 의존성 순서대로 처리. 최종 통합 SHA의 UT/E2E/Docs와 전체 Mission AC를 검증하여 결과물을 제시.
+
+
 - 승인된 **서로 다른 3개 이상 프로젝트**의 Issue를 실제로 동시에 처리하고, 모델/GPU/CI 예산 안에서 완료 또는 안전한 중단까지 진행.
 - 각 후보 PR은 **AC별 검증 증거·필수 CI·독립 리뷰·현재 SHA 일치**를 갖추고, 모든 필수 항목 통과 시에만 Needs Review 진입.
 - 실패/정체/야간 종료/자원 부족/실행기 재시작 후에도 작업 상태와 증거가 Issue·PR·CI에 남아 중복 변경 없이 다음 실행에서 재평가 가능.
@@ -57,6 +74,9 @@ Reviewed 상태가 되면 **UT Verified / E2E Verified / Doc Verified**의 세 �
 
 | 문서 | 내용 |
 | --- | --- |
+| [사용 시나리오](docs/use-cases.md) | Issue Mode와 Mission Mode의 목표·흐름·수락 기준 |
+| [사용 방법](docs/getting-started.md) | 현재 수동 운영과 향후 자동 실행 구분, 단계별 시작 가이드 |
+| [Mission 계약](docs/mission-mode.md) | 설계/승인/하위 Issue/순차 실행/통합 검증 |
 | [PRD](docs/prd.md) | 사용자 목표, 범위, 기능 및 최종 수락 기준 |
 | [ADR-001](docs/adr-001-issue-first.md) | Issue-first 선택 이유 및 기존 구현 폐기 |
 | [Architecture](docs/architecture.md) | 병렬 프로젝트 운영과 매 실행 오케스트레이션 |
@@ -68,12 +88,14 @@ Reviewed 상태가 되면 **UT Verified / E2E Verified / Doc Verified**의 세 �
 
 ## 작성 템플릿
 
+- [Mission 상위 Issue 계약](templates/mission.md)
+- [Mission 진행·아침 보고](templates/mission-report.md)
 - [Issue 계약](templates/issue.md)
 - [실행 결과 보고](templates/run-report.md)
 - [PR 검증 보고](templates/pr.md)
 
 ## 구현 상태
 
-**지금은 새 아키텍처 설계만 존재한다.** Scheduler, OpenCode/Claude Code 실행, 사내 Git API 쓰기, GPU 모니터링, 자동 야간 루프, Issue/PR 갱신은 **미구현**이다. 첫 구현은 사내 비민감 샘플 Snapshot을 이용한 **읽기 전용 Portfolio Orchestration Dry Run**이다.
+**현재는 두 모드의 설계와 수동 GitHub 운영 가이드만 존재한다.** Scheduler, OpenCode/Claude Code 실행, 사내 Git API 쓰기, GPU 모니터링, 자동 야간 루프, Issue/PR 갱신은 **미구현**이다. 첫 구현은 사내 비민감 샘플 Snapshot을 이용한 **읽기 전용 Portfolio Orchestration Dry Run**이다.
 
 [msalt-studio](https://github.com/msaltnet/msalt-studio)는 이 저장소를 고정 커밋의 서브모듈로 참조한다. 각 저장소는 자체 운영 계약과 상태를 관리한다. 사내 구축에는 회사가 승인한 별도 환경을 사용한다.
