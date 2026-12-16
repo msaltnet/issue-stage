@@ -1,0 +1,13 @@
+# Issue Stage local-only data
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.env.*
+!.env.example
+.studio-local/
+.private/
+ops-state/
+*.sqlite
+*.sqlite3

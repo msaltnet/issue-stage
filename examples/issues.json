@@ -1,0 +1,4 @@
+[
+  {"id": "sample#1", "title": "Improve sample coverage", "target": 2, "open": true},
+  {"id": "sample#2", "title": "Improve sample validation", "target": 3, "open": true}
+]
