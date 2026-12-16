@@ -1,0 +1,70 @@
+# Roadmap — Issue-first Studio Rebuild
+
+**2026-12-16 · 새 구현 기준 · 단계별 Done Gate (일정 보장 아님)**
+
+## 배경
+
+이전 SQLite/상주 Runner/Adapter 중심 구현을 제거했다. 새로운 기준은 **사내 Git Issue/PR/Docs를 업무와 결과의 정본으로**, CI Runner에서 OpenCode/Claude Code를 직접 실행하는 설계다. 모든 Execution은 현 상태를 다시 읽고 다음 한 단계를 결정한다.
+
+**최종 제품 목표**: 서로 다른 **3개 이상 프로젝트의 승인 Issue를 동시에**, 야간의 여유 On-prem GPU/LLM 환경에서 안전하게 진행하고, **사전 Acceptance Criteria + 필수 자동 검사 + 독립 리뷰 + 동일 SHA**를 충족해야만 사람에게 완료 검토를 요청하는 것.
+
+## 단계별 구현
+
+| Milestone | 구현 범위 | 반드시 통과할 Done Gate |
+| --- | --- | --- |
+| **M0 — Clean Reset** | 기존 Runner/Adapter/SQLite/종속 테스트 제거. 새 ADR, 아키텍처, AC 품질 기준, Issue/PR/Run 템플릿 | 저장소에 오래된 Runner 코드/지침 없음; 새 요구사항·품질/동시성 계약 일치 |
+| **M1 — Portfolio Orchestration Dry Run** | 가상 다중 Repo Issue/PR/CI/Docs Snapshot 수집 → 우선순위·정책 판정 → 병렬 후보와 Run Plan JSON 생성 | 3개 Repo fixture에서 승인/의존성/중복/HEAD/Capacity/충돌 Gate 테스트; 외부 쓰기 0 |
+| **M2 — Issue → CI → Draft PR** | 허용 사내 Git/CI 읽기·쓰기, 격리 OpenCode 실행 (Claude Code는 호환성 검증 후), Issue Run Summary, PR/CI 링크 | 승인 Issue 1건을 실제 수정·테스트해 Draft PR과 정확한 SHA·Run ID·결과 기록 |
+| **M3 — Strict Quality Loop** | AC별 증거, 고정 CI/테스트, 독립 Reviewer, 회귀/게이트 조작 차단, 반복 개선/중단 | 실패→재작업→최종 SHA의 모든 필수 Gate PASS; 실패/미검증은 Needs Review 진입 0 |
+| **M4 — Concurrent Multi-project** | 중앙 Dispatcher, 전역/Repo/Issue 동시성·Model quota, 격리 Job, 실패 복구 | 서로 다른 3개 Repo에서 실제 **동시** 개발/검증; 한 Issue 중복 Writer 0, 한 프로젝트 실패 시 다른 작업 진행 |
+| **M5 — Autonomous Night Shift** | 예약 실행, GPU/LLM Capacity admission, 우선 서비스 보호, 안전한 중지·재개 | 야간 승인 Task 실행, 부하 상승 시 신규 실행 차단, 오전 Run Summary 확인 |
+| **M6 — Director Review UX** | Issue/PR/CI 기반 Morning Brief, 승인 대기·Blocked·품질 개선 비교 | Director가 여러 프로젝트의 검증 진척과 정확한 SHA 승인 대상만 빠르게 확인 |
+
+### 병렬 검증 게이트 — 반드시 구현 및 검증
+
+M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs 병렬 검증 → Fan-in Verified → 사람 승인·Merge Done** 구조를 갖는다. [Verification Fan-out](verification-fanout.md)을 따른다.
+
+기술 수락 기준: 세 검증이 서로 다른 순서로 완료되어도 같은 SHA의 PASS/PASS/PASS에서만 Verified, PENDING/FAIL/BLOCKED/STALE/SKIPPED가 하나라도 있으면 Verified 금지. DOC-only 변경 포함 HEAD 이동 시 Reviewer와 전체 검증 재실행. M4 다중 프로젝트에서는 **프로젝트 간 병렬 + 각 Issue 내 검증 Fan-out**이 동시에 가능해야 한다.
+
+## 마일스톤별 독립 검증
+
+### M1 — 실제 모델 호출 없이 먼저 결정 검증
+
+- [ ] 허용 Repo만 조회하는 Snapshot Reader (비민감 Fixture 우선).
+- [ ] 사람의 승인 Issue revision/AC/Scope/예산 유효성 검사.
+- [ ] PR HEAD와 최신 CI 상태/의존성 검증.
+- [ ] Priority·Project quota·충돌·LLM Capacity 기반 **최대 N개 병렬 후보** 선택.
+- [ ] 같은 Issue가 두 번 선택되지 않으며 실패 시 WAIT/NEEDS_INPUT/STOP 이유 반환.
+- [ ] Decision JSON과 tests; 결과를 읽기 전용으로 출력. **DB, 자체 Worker, 별도 Adapter 서비스 불필요**.
+
+### M2~M3 — 실제 개발과 엄격한 완료 판정
+
+- [ ] 승인한 사내 샘플 Repo만 접근하는 격리 CI.
+- [ ] OpenCode/Claude Code CLI(호환성 검증) 직접 호출, Job timeout 및 정책 강제.
+- [ ] Issue revision/현재 PR HEAD를 각 Run 시작/종료 전 readback.
+- [ ] Run 결과를 Issue에, 변경/검증 근거를 PR/CI에, 지속 지식을 Docs PR로 기록.
+- [ ] AC-ID ↔ Test/Check/Review ↔ SHA 연결, 필수 Gate 누락 시 자동 완료 거부.
+- [ ] 회귀/정체/시간/토큰 예산 초과에 따른 중단. 병합·배포 자동화 금지.
+
+### M4~M6 — 병렬 운영·밤·감독
+
+- [ ] 3개 이상 프로젝트 병렬 작업의 실제 overlap과 GPU/모델 quota 준수 측정.
+- [ ] CI Run 재시작/중복 Issue 선택/원격 쓰기 결과 불확실성 시 안전한 readback.
+- [ ] 중요 서비스 부하 시 Dispatch 유보, 프로젝트별 fairness/priority 확인.
+- [ ] 아침 보고서에 실제 증거 링크·미검증 항목·사람 판단 요청 표시.
+
+## PR 단위 개발 방식
+
+각 Milestone은 작고 독립적인 PR/Issue로 나눈다. 변경 PR 본문에 다음을 반드시 남긴다.
+
+1. 목표와 승인된 Scope, AC-ID
+2. 변경 경로와 검증 실행 방법
+3. 실제 테스트 통과/실패, 실행하지 않은 검증
+4. 보안/자원/동시성 영향과 회귀 위험
+5. 미구현·후속 결정
+
+## 당장 다음 구현
+
+**M1: Stateless Orchestration Dry Run**. 새 서버나 DB를 만들지 않고, **3개 프로젝트의 샘플 Snapshot을 입력받아 안전한 병렬 실행 후보와 각 후보의 다음 단계·근거를 출력**하는 작은 CLI 및 테스트부터 구현한다.
+
+실제 Agent/CI/GPU 연결은 사내 보안·모델 호환성/운영 승인 후 진행한다. 이 문서는 실제 사내 실행이 완료되었다는 주장이 아니다.

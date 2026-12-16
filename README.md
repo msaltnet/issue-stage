@@ -1,3 +1,79 @@
 # Issue Stage
 
-소프트웨어 개발 Issue를 단계별로 실행하고 검증하는 프로젝트입니다.
+**One Director. Many Projects. Parallel Agents. Verified Quality.**
+
+> 2026-12-16 — 새 설계 기준선. **Issue-first · PR-driven · CI-executed · Orchestrate-before-every-run**.
+> 이 저장소의 현재 기준은 **설계와 템플릿**이다. CI Agent 실행과 사내 LLM 연결은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
+
+## 제품 목표
+
+한 명의 Director가 여러 사내 소프트웨어 프로젝트의 목표·우선순위·완료 조건을 관리하고, **여러 프로젝트의 Agent가 동시에 작업**하며, 승인된 범위에서 밤새 반복적으로 구현·검증·개선한다. Director는 다음 날 **완료 증거와 의사결정이 필요한 일**만 검토한다.
+
+- **Goal ownership**: 무엇을 만들지와 완료 기준은 사람이 결정한다.
+- **Concurrent portfolio**: 독립 프로젝트 Issue를 가용 GPU/모델·CI 용량에 맞춰 **병렬** 수행한다.
+- **Every-run orchestration**: 각 실행 시작 시 Issue/PR/Checks/Docs를 다시 읽어 지금 필요한 **한 단계**를 결정한다.
+- **Evidence-first quality**: 완료 조건별 테스트와 검증 증거, 독립 리뷰, 정확한 Commit SHA 없이는 완료로 인정하지 않는다.
+- **Durable by Git**: 목표는 Issue, 변경 후보는 PR/Commit, 실행 증거는 CI/Issue Summary, 재사용할 지식은 Markdown Docs.
+- **On-prem by policy**: 실제 회사 코드·키·로그·모델 정보는 사내 승인된 Git/CI/LLM 경계 밖으로 보내지 않는다.
+
+## 운영 흐름
+
+1. **낮**: Director가 프로젝트마다 Issue에 Goal, Scope, Acceptance Criteria, 의존성, 예산을 쓰고 실행 대상·버전을 승인.
+2. **야간 시작**: 중앙 CI Dispatcher가 허용된 프로젝트의 Issue/PR/CI/Docs 현황을 조회해 작업별 우선순위와 GPU/LLM 여유량 평가.
+3. **병렬 배정**: 서로 충돌하지 않는 승인 Issue를 독립 CI Job으로 동시에 배정. 한 Issue당 동시 쓰기 실행은 최대 하나.
+4. **매 실행 재판단**: 각 Job 시작 시 Issue revision, 현재 PR HEAD, 체크 결과, 작업 계획·승인을 다시 검증한 후 Implement/Fix/Test/Review/Report 중 한 단계 실행.
+5. **증거 반영**: 결과와 실행 ID를 Issue Comment에 남기고, 코드 변경은 Draft PR에, 테스트/독립 리뷰는 같은 SHA의 Checks/Evidence에, 지속 지식은 문서 PR에 반영.
+6. **반복·종료**: 목표/예산/품질 게이트에 따라 다시 실행하거나 중지. 에이전트 스스로 승인·병합·배포하지 않음.
+7. **아침**: 진행 중/검토 필요/차단된 일과 품질 개선 전후의 증거를 Git UI 또는 요약 문서로 확인.
+
+## Reviewed 이후 병렬 Verification Barrier
+
+Stage는 **Idea → Ready → Implemented → Reviewed → Verified → Done**으로 진행한다. **Blocked는 어느 Stage에서든 발생할 수 있는 별도 예외 상태**이며 원래 Stage를 보존한다.
+
+Reviewed 상태가 되면 **UT Verified / E2E Verified / Doc Verified**의 세 작업을 **독립적인 CI 검증으로 병렬 실행**한다. 이들은 별도 Issue Stage가 아니라 **같은 후보 SHA에 연결된 검증 결과**다.
+
+- 각 검증 결과: PENDING / RUNNING / PASS / FAIL / BLOCKED / STALE.
+- **세 검증이 모두 PASS**이고 독립 Reviewer 및 필수 CI도 현재 PR HEAD와 일치해야 Verified로 전이.
+- 단 하나라도 FAIL/미실행/차단/오래된 SHA라면 Verified 불가. 수정으로 SHA가 바뀌면 세 검증과 리뷰를 새 SHA에서 다시 수행.
+- Verified 이후 인간 승인과 실제 PR 병합을 확인하면 Done.
+
+[Verification Fan-out/Fan-in 계약](docs/verification-fanout.md)
+
+## 3가지 절대 계약
+
+1. **Issue에 적힌 명시적 완료 조건(AC)은 실행 중 바꾸지 않는다.** 수정 시 사람의 재승인 필요.
+2. **실제 CI/테스트·독립 리뷰의 근거가 없으면 Done이 아니다.** 반복 실행 횟수나 모델의 자기 평가는 품질 지표가 아니다.
+3. **여러 프로젝트를 동시에 실행하되, 같은 Issue의 쓰기 Run 중복 및 허용 경로 충돌은 금지**한다. 중앙 배정과 재확인, 자원 상한, 긴급 정지가 필요하다.
+
+## 최종 성공 기준
+
+- 승인된 **서로 다른 3개 이상 프로젝트**의 Issue를 실제로 동시에 처리하고, 모델/GPU/CI 예산 안에서 완료 또는 안전한 중단까지 진행.
+- 각 후보 PR은 **AC별 검증 증거·필수 CI·독립 리뷰·현재 SHA 일치**를 갖추고, 모든 필수 항목 통과 시에만 Needs Review 진입.
+- 실패/정체/야간 종료/자원 부족/실행기 재시작 후에도 작업 상태와 증거가 Issue·PR·CI에 남아 중복 변경 없이 다음 실행에서 재평가 가능.
+- 회사 정책 위반·사내 데이터 유출·무승인 병합/배포 **0건**.
+- 아침에 Project별 진척, 실패 원인, 개선 근거, 결정이 필요한 항목을 한눈에 검토.
+
+## 설계 문서
+
+| 문서 | 내용 |
+| --- | --- |
+| [PRD](docs/prd.md) | 사용자 목표, 범위, 기능 및 최종 수락 기준 |
+| [ADR-001](docs/adr-001-issue-first.md) | Issue-first 선택 이유 및 기존 구현 폐기 |
+| [Architecture](docs/architecture.md) | 병렬 프로젝트 운영과 매 실행 오케스트레이션 |
+| [Run contract](docs/run-orchestration-contract.md) | 상태 조회·결정·실행·결과 기록 규약 |
+| [Quality gates](docs/quality-gates.md) | AC 기반 엄격한 품질 판정 및 Done Gate |
+| [Night shift](docs/night-shift.md) | 야간 GPU 활용, 용량·동시성·복구 |
+| [Security](docs/security.md) | On-prem 보안 경계와 승인 |
+| [Roadmap](docs/roadmap.md) | 검증 가능한 단계별 구현 계획 |
+
+## 작성 템플릿
+
+- [Issue 계약](templates/issue.md)
+- [실행 결과 보고](templates/run-report.md)
+- [PR 검증 보고](templates/pr.md)
+
+## 구현 상태
+
+**지금은 새 아키텍처 설계만 존재한다.** Scheduler, OpenCode/Claude Code 실행, 사내 Git API 쓰기, GPU 모니터링, 자동 야간 루프, Issue/PR 갱신은 **미구현**이다. 첫 구현은 사내 비민감 샘플 Snapshot을 이용한 **읽기 전용 Portfolio Orchestration Dry Run**이다.
+
+[msalt-studio](https://github.com/msaltnet/msalt-studio)는 이 저장소를 고정 커밋의 서브모듈로 참조한다. 각 저장소는 자체 운영 계약과 상태를 관리한다. 사내 구축에는 회사가 승인한 별도 환경을 사용한다.
