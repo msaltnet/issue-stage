@@ -10,9 +10,16 @@
 - 매 Execution 시작 전 최신 Issue/PR/CI/Docs를 재조회하여 다음 단계 한 개를 결정.
 - 검증 가능한 테스트와 독립 리뷰를 통해 품질 확보; 보고서는 Issue/PR/Docs에 남긴다.
 
+## Two operating scenarios
+
+- **Issue Mode:** 이미 승인된 구체적 Issue를 구현하고 독립 Reviewer·UT/E2E/Docs 검증을 통과시켜, 사람의 정확한 SHA 승인 후 Done.
+- **Mission Mode:** 상위 Mission Issue에서 PRD/TRD/검증 방법/선행 관계를 먼저 작성·독립 검토하고 **Director가 버전별 Design Gate를 승인**한 뒤에만 하위 Issue 구현을 허용. 한 번의 긴 세션이 아니라 제한된 CI Run을 연속 실행하며 매번 전체 상태를 재평가한다.
+- Mission의 Child Issue가 Verified라도 보호 브랜치에 자동 병합하지 않는다. 미병합 선행 코드 위에서 후속 개발하려면 승인된 격리 통합 브랜치/Stacked PR 전략이 먼저 있어야 하고, Mission의 최종 통합 SHA는 별도 전체 QA를 통과해야 한다.
+- [사용 시나리오](docs/use-cases.md), [실제 사용 가이드](docs/getting-started.md), [Mission 계약](docs/mission-mode.md).
+
 ## 구현 원칙
 
-1. **읽을 문서 순서**: README.md → docs/adr-001-issue-first.md → docs/architecture.md → docs/run-orchestration-contract.md → docs/quality-gates.md → docs/security.md → docs/roadmap.md.
+1. **읽을 문서 순서**: README.md → docs/use-cases.md → docs/getting-started.md → docs/mission-mode.md → docs/adr-001-issue-first.md → docs/architecture.md → docs/run-orchestration-contract.md → docs/quality-gates.md → docs/security.md → docs/roadmap.md.
 2. 기존 SQLite Runner, 자체 Adapter 서비스, DB/API/웹 Dashboard를 초기 필수 구성으로 되돌리지 않는다. 필요성을 실측/문서화한 경우에만 별도 설계 변경 제안.
 3. 실행 계획이나 Agent 판단은 사람의 승인/권한을 만들지 못한다. Issue revision·Repo·브랜치·허용 경로를 매 실행 검증한다.
 4. Issue/PR/Docs와 CI의 실제 정보만 사실로 취급한다. 검증되지 않은 모델 설명, 실행 횟수, 리뷰 코멘트만으로 Done 선언 금지.

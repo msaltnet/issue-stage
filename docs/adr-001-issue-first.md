@@ -27,6 +27,14 @@
 - CI가 제공하는 동시성·잠금 의미가 충분하지 않으면, **최소한의 잠금 조정 장치**를 도입한다. 별도 Task 정본을 도입하자는 의미가 아니다.
 - 여러 프로젝트를 병렬 진행하는 것은 **각 Issue에 무제한 Agent를 동시 투입한다는 뜻이 아님**. 같은 Issue는 기본 단일 쓰기 Run, 테스트/리뷰는 SHA 고정 읽기 작업으로 병렬 가능.
 
+## 운영 모드 확장 — Mission Mode
+
+초기 Issue-first 결정은 개별 작업에 적용되는 **Issue Mode**를 정의한다. **Mission Mode**는 별도 DB/프레임워크를 만들지 않고 상위 Git Issue에 목표·승인된 PRD/TRD·하위 Issue 의존성 그래프·통합 완료 조건을 기록하여 여러 유한 실행으로 목표를 달성하는 확장이다.
+
+Mission에는 독립 설계 리뷰와 **Director의 버전 고정 Design Gate**가 추가된다. 승인된 Child Issue만 기존 Issue Mode의 엄격한 State/QA 계약으로 실행한다. 선행 Verified 작업이 아직 병합되지 않았다면 승인된 격리 통합 전략이 있어야만 후속 작업이 가능하다. 최종 통합 후보는 별도로 전체 UT/E2E/Docs와 Mission AC를 재검증한다.
+
+[두 사용 시나리오](use-cases.md) · [Mission 실행 계약](mission-mode.md) · [사용 가이드](getting-started.md)
+
 ## 직접 실행 모델의 한계
 
 - 실행 **서비스/어댑터 계층을 직접 만들지 않는다**는 뜻이지 Runner가 필요 없다는 뜻은 아니다. CI Runner와 최소한의 Orchestration 스크립트는 필요하다.

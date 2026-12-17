@@ -123,6 +123,19 @@ Reviewed 단계에서 Orchestrator는 같은 승인 Issue revision/PR HEAD SHA�
 
 [Verification Fan-out](verification-fanout.md)이 세부 판정과 테스트 규칙을 정의한다.
 
-## 9. 완료 판정
+## 9. Mission execution extension
+
+**Issue Mode**는 하나의 승인 Issue와 PR의 다음 단계를 선택한다. **Mission Mode**는 상위 Mission Issue의 **승인된 Design/Plan revision**과 Child Issue DAG까지 재조회해 실행 가능한 하위 작업 또는 설계 검토 작업을 결정한다. Mission이 시작될 때 설계가 승인되지 않았다면 구현을 배정할 수 없다.
+
+각 Mission 실행은 Parent Mission + Child Issue + PR/CI/Docs Snapshot을 기준으로 다음 작업을 선택한다. 독립 Child들은 기존 Portfolio concurrency/자원 상한 내에서 병렬 가능하며 의존성 Child는 선행 Verified + 승인된 안전한 통합 참조가 확인되어야 시작할 수 있다.
+
+- **Run 종료:** Child Issue 실행 Summary + Parent Mission 최신 체크포인트/계획 대비 진행도·차단 사유를 기록. 세션만으로 상태 보존 금지.
+- **요건 변경:** 승인 Design/Plan digest가 변경되거나 새 Child/Scope가 생기면 Plan reapproval Gate로 중단.
+- **통합 품질:** Child Issue Verified와 Mission Verified는 별개. 최종 통합 SHA에서 Mission AC/독립 Review + UT/E2E/Docs 전체 검증이 필요.
+- **보호 브랜치 병합:** 사람의 정확한 SHA 승인 전 자동 병합/배포 금지. Verified가 Done을 의미하지 않음.
+
+상세 상태 모델: [Mission Mode](mission-mode.md).
+
+## 10. 완료 판정
 
 **G0~G6 Quality Gates 전체 PASS = Needs Review; 사람의 정확한 대상 버전 수락(G7) = Done.** 병합과 배포는 완료의 부수 효과가 아니며 각각 명시적 승인 필요. [Quality Gates](quality-gates.md)가 검증 계약의 정본이다.

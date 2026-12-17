@@ -6,6 +6,13 @@
 
 [사용자가 기대하는 결과. 작업이 끝나면 어떤 동작/가치가 달라지는지]
 
+## Mode & parent mission (optional)
+
+- Mode: **Issue**
+- Parent Mission Issue: [link, if this is a Mission child]
+- Approved Mission plan revision: [digest, if applicable]
+- Depends on: [verified child issue ref(s); an unmerged candidate additionally requires an approved isolated integration reference]
+
 ## Context & Constraints
 
 [목표의 근거와 사내 허용 데이터 범위, 영향을 받는 구성요소. 실제 비밀 값 작성 금지.]

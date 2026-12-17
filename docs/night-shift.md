@@ -16,6 +16,19 @@ Director가 낮에 선택한 **여러 프로젝트의 승인된 Issue**를 밤�
 - **Preemption**: 우선 서비스 부하 급증 시 신규 Run을 막고, 이미 시작한 Job은 안전한 경계(검증/Commit/상태 기록)에서 협조적 취소.
 - **Window close**: 시간 창 종료 시 새 Job 시작 금지, 진행 중 Job은 제한된 grace period와 명시된 종료 정책을 적용.
 
+## Mission Mode의 장시간 순차 실행
+
+기존 Issue Mode Night Shift 외에 **Mission Mode는 상위 Mission Issue의 승인된 설계·하위 의존성 그래프**를 입력으로 받는다. 한 번의 8시간 Agent 대화가 아니라 **유한 CI Run의 연속**이다.
+
+1. 매 실행 시작 시 Parent Mission, 승인 PRD/TRD revision과 Child Issue/PR/CI, 전역 자원 지표를 새로 읽는다.
+2. 설계 승인이 없거나 Child가 변경/추가되어 승인이 무효가 되었으면 **NEEDS_INPUT**으로 종료한다.
+3. 선행 관계를 충족하는 Child들만 선택한다. 독립 Child는 병렬, 의존 Child는 순차. 미병합 선행 코드는 승인된 Mission integration 전략이 없으면 사용 금지.
+4. 단일 Child의 한 단계 구현/리뷰/UT/E2E/Docs 검증 후 Issue와 Parent Mission에 새 체크포인트(승인 버전, 후보 SHA, 결과, 다음 후보)를 기록한다.
+5. 새 Run은 이전 Agent 세션에 의존하지 않고 정본을 재조회한다. 시간 창·자원·시도 예산이 끝나면 중단하고 다음 날/다음 야간으로 이관한다.
+6. 모든 Child가 Verified여도 Mission 자체는 통합 후보 SHA의 전체 AC/UT/E2E/Docs/독립 리뷰가 PASS가 될 때까지 완료가 아니다.
+
+최종 보고는 [Mission Report Template](../templates/mission-report.md)과 [Mission Mode Contract](mission-mode.md)를 따른다. **현재는 설계이며 자동화는 구현되지 않았다.**
+
 ## 다중 프로젝트 배치
 
 1. 중앙 Dispatcher가 허용 Project 목록에서 승인 Issue/PR/Docs/CI를 수집.

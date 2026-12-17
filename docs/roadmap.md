@@ -8,6 +8,13 @@
 
 **최종 제품 목표**: 서로 다른 **3개 이상 프로젝트의 승인 Issue를 동시에**, 야간의 여유 On-prem GPU/LLM 환경에서 안전하게 진행하고, **사전 Acceptance Criteria + 필수 자동 검사 + 독립 리뷰 + 동일 SHA**를 충족해야만 사람에게 완료 검토를 요청하는 것.
 
+## 두 사용 시나리오의 전달 계획
+
+- **Issue Mode:** M1~M6에서 승인된 개별 Issue → CI Agent → 리뷰 → UT/E2E/Docs Fan-in → PR/아침 보고를 완성.
+- **Mission Mode:** M7~M9에서 상위 Mission의 PRD/TRD·Design Gate, 승인 Child DAG·긴 야간 순차 실행, 최종 통합 품질 게이트를 추가. 별도 서버/Task DB 없이 기존 Issue Stage 엔진을 재사용한다.
+
+[시나리오](use-cases.md) · [Mission 실행 계약](mission-mode.md) · [사용 방법](getting-started.md)
+
 ## 단계별 구현
 
 | Milestone | 구현 범위 | 반드시 통과할 Done Gate |
@@ -19,6 +26,9 @@
 | **M4 — Concurrent Multi-project** | 중앙 Dispatcher, 전역/Repo/Issue 동시성·Model quota, 격리 Job, 실패 복구 | 서로 다른 3개 Repo에서 실제 **동시** 개발/검증; 한 Issue 중복 Writer 0, 한 프로젝트 실패 시 다른 작업 진행 |
 | **M5 — Autonomous Night Shift** | 예약 실행, GPU/LLM Capacity admission, 우선 서비스 보호, 안전한 중지·재개 | 야간 승인 Task 실행, 부하 상승 시 신규 실행 차단, 오전 Run Summary 확인 |
 | **M6 — Director Review UX** | Issue/PR/CI 기반 Morning Brief, 승인 대기·Blocked·품질 개선 비교 | Director가 여러 프로젝트의 검증 진척과 정확한 SHA 승인 대상만 빠르게 확인 |
+| **M7 — Mission Design Gate** | 상위 Mission Issue, PRD/TRD/테스트 전략, 독립 설계 리뷰와 Director 승인, Child Issue 계획 | 미승인 Mission에서 코드 실행 0, 승인 버전·하위 DAG를 재현 가능 |
+| **M8 — Mission Long Night Loop** | Mission/Child 최신 상태 기반 순차 실행, 독립 Child 병렬, 체크포인트와 중단/재개, 승인 격리 통합 전략 | CI 세션을 여러 번 종료/재시작해도 계획된 Child 진척 재구성; 무승인 새 Task 0 |
+| **M9 — Mission Integration Verification** | 최종 통합 SHA의 Mission AC, UT/E2E/Docs Fan-in, 독립 통합 리뷰, 아침 결과·인간 최종 승인 | Child PASS만으로 Mission Done 0; 통합 SHA 전체 게이트 PASS만 Verified |
 
 ### 병렬 검증 게이트 — 반드시 구현 및 검증
 
