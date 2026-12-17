@@ -17,7 +17,7 @@ python3 -B -m unittest discover -s tests -v
 
 샘플은 `example/canopy#1`의 승인 리비전 `canopy-1-r1`을 사용한다. M1 계획에서 구현 후보를 고른 뒤 임시 Git 저장소에서 고정된 샘플 변경을 커밋하고 검사한다. stdout의 `provenance`는 `offline-simulation`이다. 실행 요약과 Draft PR 기록은 상태 디렉터리의 `state.json`에 저장된다. 같은 명령을 두 번 실행해도 요약과 Draft PR은 각각 한 건이다.
 
-- 모의 입력과 기록은 공개 가능한 가상 데이터다. 사내 Issue, 코드, 로그와 자격증명은 공개 저장소나 샘플 파일에 넣지 않는다.
+- 모의 입력과 기록은 공개 가능한 가상 데이터다. 비공개 Issue·코드·로그와 자격증명은 프로젝트에서 승인한 경계에 보관한다.
 - 모의 Git 커밋 SHA는 로컬에서 만든 실제 Git 객체의 SHA다. M1 입력에 들어 있는 가상 저장소의 기준 SHA와는 별개다.
 - `--snapshot`과 `--allowlist`로 다른 가상 입력을 지정할 수 있다. `--readback`을 사용하면 게시 직전의 별도 스냅샷을 공급해 리비전 또는 HEAD가 바뀐 상황을 재현할 수 있다.
 
@@ -52,16 +52,16 @@ git bundle list-heads "$issue_stage_state/candidate.bundle"
 
 ## 2. 대상 Git·CI 환경 준비
 
-공개 GitHub로 실증한다면 쓰기 범위를 승인받은 **전용 공개 샘플 저장소**와 비민감 샘플 파일을 사용한다. GitHub Actions에서 공개 시험을 할 때는 GitHub 호스팅 러너를 사용한다. 회사 네트워크에 붙는 러너나 회사 자격증명은 공개 샘플과 연결하지 않는다. [GitHub Actions 보안 가이드](https://docs.github.com/en/actions/reference/security/secure-use)
+공개 GitHub로 실증한다면 쓰기 범위를 승인받은 **전용 공개 샘플 저장소**와 비민감 샘플 파일을 사용한다. GitHub Actions에서 공개 시험을 할 때는 GitHub 호스팅 러너를 사용한다. 공개 샘플의 러너와 자격증명은 샘플 저장소에만 접근하도록 격리한다. [GitHub Actions 보안 가이드](https://docs.github.com/en/actions/reference/security/secure-use)
 
-사내 검증에서는 회사가 승인한 Git 저장소, 격리 CI 러너, OpenCode 실행 프로필과 모델 게이트웨이를 사용한다. 러너, 게이트웨이, 저장소 권한이 있는 담당자가 다음 항목을 결정한다.
+대상에 맞게 승인된 Git 호스트, 격리 CI 러너와 모델 제공자를 선택한다. 관리형 서비스와 자체 호스팅 환경에 같은 승인·범위·SHA 확인 절차를 적용한다. 운영자는 다음 항목을 정한다.
 
 | 항목 | 정할 값 |
 | --- | --- |
 | 대상 | 저장소 하나, 보호할 기준 브랜치, 쓰기가 허용된 작업 브랜치, 샘플 Issue 번호 |
 | 승인 | Director, 승인된 Issue 리비전, Objective·AC·허용 경로·시간·시도 한도 |
 | 실행 | 수동으로 승인한 CI Run, 한 Issue당 쓰기 실행 한 개, 실행 시간제한 |
-| 에이전트 | 공개 실증은 고정 샘플 변경기, 사내 실증은 승인된 OpenCode 설정 |
+| 에이전트 | 모의·가상 데이터 실증은 고정 변경기. 실제 에이전트 실증은 대상 환경에서 승인한 OpenCode 프로필 |
 | 검증 | 후보가 수정할 수 없는 고정 검사, AC별 기대 결과, 로그·아티팩트 보존 위치 |
 | 쓰기 권한 | 작업 브랜치 갱신, Draft PR 생성, 해당 Issue의 실행 요약 쓰기 |
 
@@ -79,3 +79,9 @@ GitHub Actions의 `GITHUB_TOKEN`으로 게시한다면 게시 Job에만 필요�
 ## 완료 판정
 
 모의 실행은 코드와 계약의 재현 근거다. 실제 환경 검증은 대상 저장소에서 **Draft PR 한 건**, 그 HEAD와 일치하는 CI 검사 근거, 같은 Run ID를 가진 Issue 실행 요약을 확인했을 때 기록한다. 검사 실패, 중복 실행, 리비전 또는 HEAD 변경 시 쓰기가 진행되지 않는 것도 샘플에서 확인한다. M3의 독립 리뷰, UT·E2E·Docs 병렬 검증, 배포는 이 파일럿 범위 밖이다.
+
+## 공개 GitHub 실증 기록
+
+전용 공개 샘플 저장소에서 GitHub Actions가 고정 변경과 검사를 수행했다. 운영자가 CI에서 생성된 후보 `16f3c52`를 검증한 뒤 Draft PR과 Issue 실행 요약을 한 건씩 게시했다. 이 기록은 공개 호스팅 환경에서의 사례다. 실제 에이전트 호환성과 게시 자동화는 별도 검증 항목이다.
+
+[CI 실행](https://github.com/msaltnet/issue-stage-public-pilot/actions/runs/49983642981) · [Draft PR](https://github.com/msaltnet/issue-stage-public-pilot/pull/2) · [Issue 실행 요약](https://github.com/msaltnet/issue-stage-public-pilot/issues/1#issuecomment-7796202561)

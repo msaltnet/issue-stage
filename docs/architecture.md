@@ -1,6 +1,6 @@
 # Architecture — Concurrent Project Orchestration
 
-**Status: target architecture · 2026-12-16**. 실제 CI/LLM/GPU 연동 미구현.
+**Status: target architecture · 2026-12-16**. 공개 샘플에서 고정 변경과 CI 검사를 확인했다. 실제 에이전트와 운영 환경 연동은 계획 단계다.
 
 ## 1. 한 사람, 여러 프로젝트, 병렬 실행
 
@@ -10,7 +10,7 @@ flowchart TB
     P[Repo Docs + AGENTS.md] --> ORCH[Central Portfolio Orchestrator]
     ISS --> ORCH
     PR[Draft PRs + CI Checks + Reviews] --> ORCH
-    CAP[On-prem LLM / GPU Capacity] --> ORCH
+    CAP[Model / CI Capacity] --> ORCH
     TRIG[Schedule / Manual / Approved Issue Event] --> ORCH
     ORCH --> SEL[Policy / Priority / Dependency / Concurrency Gate]
     SEL --> J1[CI Run: Project A Issue]
@@ -107,8 +107,8 @@ Task가 완료 조건을 달성했는지 여부는 **사전 AC → 실제 테스
 
 코드 구현은 반복될 수 있지만 검증 조건 완화, 자체 리뷰만으로 승인, 무한 재시도는 금지된다. 매 Cycle은 유한하며 FAIL/REGRESSION/STAGNATION/BUDGET_EXHAUSTED 상태를 기록한다.
 
-## 7. Night Shift와 사내 경계
+## 7. Night Shift와 실행 환경
 
-Night Shift는 중앙 CI의 **시간 창 + 용량 Gate**를 통해 여유 GPU/모델 API 자원을 활용한다. 우선 업무가 증가하면 신규 Run을 멈추고 현재 Run은 안전한 경계에서 종료/체크포인트로 전환한다. 실환경 모델/망/라이선스는 별도 검증이 필요하다.
+Night Shift는 중앙 CI의 **시간 창 + 용량 Gate**를 통해 여유 모델·CI 용량을 활용한다. 우선 업무가 증가하면 신규 Run을 멈추고 현재 Run은 안전한 경계에서 종료/체크포인트로 전환한다. 실환경 모델/망/라이선스는 별도 검증이 필요하다.
 
-기본적으로 사내 기밀은 승인된 사내 Git/CI/LLM 안에 남기고 외부 Cloud LLM Fallback은 사용하지 않는다.
+공개 여부와 호스팅 방식은 독립적으로 선택한다. Git 호스트, CI 러너, 모델 제공자 각각에 허용 데이터와 권한을 지정하고 비공개 데이터는 승인된 경계에서 처리한다. 모델 전환은 허용 목록과 정책을 따른다.

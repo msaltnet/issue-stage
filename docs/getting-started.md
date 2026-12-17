@@ -5,8 +5,8 @@
 ## 0. Repository roles and preparation
 
 - **issue-stage (this repository)**: product design, contracts, Markdown templates, and the M1 dry-run CLI. It is also included as an **optional Git submodule of msalt-studio**.
-- **Execution repositories**: the project's **approved** Git/Issue/PR/CI service. For company work, only company-authorized internal repos and runner/model infrastructure.
-- **No secrets or company details here**: do not paste internal source, URLs, credentials, proprietary Issue text, or logs into the public design repository.
+- **Execution repositories**: use the project's approved Git, Issue, PR, and CI services. Select hosted or self-managed runners and models according to the project's data and access policy.
+- **Public reference repository**: use non-sensitive examples. Keep private source, URLs, credentials, Issue text, and logs within their authorized environment.
 
 Read the [Use Cases](use-cases.md), [Issue contract](../templates/issue.md), [Mission contract](../templates/mission.md), [Verification barrier](verification-fanout.md) and [Security](security.md).
 
@@ -107,6 +107,6 @@ Approved Mission + Design/Plan revision + child Issue DAG
 | Stage machine and parallel verification | Written contract only | Policy-enforced state transitions and CI checks |
 | Independent Issue Mode | Documented manual workflow | CI-driven Agent runs |
 | Long-lived Mission Mode / night continuation | Documented manual workflow | Automated planning, dependency scheduler, checkpoints and morning briefing |
-| On-prem CLI/GPU integration | Not connected here | Approved isolated execution + capacity gates |
+| Agent and model integration | Fixed synthetic change in the public pilot | Approved isolated execution and provider capacity checks |
 
 Next steps for implementation: [Roadmap](roadmap.md).
