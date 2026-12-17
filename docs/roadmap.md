@@ -77,4 +77,6 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 
 **M2: Issue → CI → Draft PR.** 승인된 사내 샘플 저장소와 격리 CI에서 Issue 한 건을 실행하고, 실제 Draft PR과 후보 SHA, Run ID 및 검증 결과를 기록한다. M1 로컬 CLI의 재현 방법은 [사용 방법](getting-started.md)에 있다.
 
+공개 저장소의 모의 실행과 대상 환경에서의 실증 절차는 [M2 파일럿 가이드](m2-pilot.md)를 따른다.
+
 실제 Agent/CI/GPU 연결은 사내 보안·모델 호환성/운영 승인 후 진행한다. 이 문서는 실제 사내 실행이 완료되었다는 주장이 아니다.

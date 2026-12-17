@@ -1,0 +1,24 @@
+name: Issue Stage simulation
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test planner and simulated CI
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Rehearse a candidate Draft PR and retry
+        run: |
+          issue_stage_state=$(mktemp -d)
+          python3 -B -m issue_stage simulate fixtures/m2-scenario.json --state-dir "$issue_stage_state"
+          python3 -B -m issue_stage simulate fixtures/m2-scenario.json --state-dir "$issue_stage_state"
