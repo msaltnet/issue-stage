@@ -1,0 +1,568 @@
+{
+  "captured_at": "2026-12-16T00:00:00Z",
+  "evaluation_time": "2026-12-16T00:00:30Z",
+  "emergency_stop": false,
+  "capacity": {
+    "global": 3,
+    "models": {
+      "example-local": 3
+    }
+  },
+  "active_runs": [],
+  "projects": {
+    "example/atlas": {
+      "capacity": 2,
+      "docs_version": "atlas-docs-v1",
+      "bases": {
+        "main": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "issues": [
+        {
+          "open": true,
+          "id": "example/atlas#1",
+          "stage": "IMPLEMENTED",
+          "blocked": false,
+          "priority": 10,
+          "impact": 5,
+          "wait_age": 2,
+          "model": "example-local",
+          "attempts_used": 0,
+          "minutes_used": 0,
+          "current": {
+            "revision": "atlas-1-r1",
+            "objective": "Validate the example atlas change",
+            "acceptance": [
+              {
+                "id": "AC-1",
+                "text": "The synthetic contract check passes",
+                "check": "ut"
+              }
+            ],
+            "scope": {
+              "branch": "issue/1",
+              "base": "main",
+              "paths": [
+                "src/index"
+              ]
+            },
+            "budget": {
+              "max_attempts": 3,
+              "max_minutes": 45
+            },
+            "docs_version": "atlas-docs-v1",
+            "dependencies": [],
+            "required_checks": []
+          },
+          "approval": {
+            "director": "Fixture Director",
+            "contract": {
+              "revision": "atlas-1-r1",
+              "objective": "Validate the example atlas change",
+              "acceptance": [
+                {
+                  "id": "AC-1",
+                  "text": "The synthetic contract check passes",
+                  "check": "ut"
+                }
+              ],
+              "scope": {
+                "branch": "issue/1",
+                "base": "main",
+                "paths": [
+                  "src/index"
+                ]
+              },
+              "budget": {
+                "max_attempts": 3,
+                "max_minutes": 45
+              },
+              "docs_version": "atlas-docs-v1",
+              "dependencies": [],
+              "required_checks": []
+            }
+          },
+          "pr": {
+            "number": 101,
+            "issue": "example/atlas#1",
+            "draft": true,
+            "branch": "issue/1",
+            "base": "main",
+            "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "changed_paths": [
+              "src/index/example.txt"
+            ],
+            "checks": {
+              "ci": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "atlas-1-r1"
+              }
+            },
+            "reported_head": null,
+            "merge": null,
+            "open": true,
+            "reported_revision": null
+          }
+        },
+        {
+          "open": true,
+          "id": "example/atlas#2",
+          "stage": "READY",
+          "blocked": false,
+          "priority": 7,
+          "impact": 5,
+          "wait_age": 2,
+          "model": "example-local",
+          "attempts_used": 0,
+          "minutes_used": 0,
+          "current": {
+            "revision": "atlas-2-r1",
+            "objective": "Validate the example atlas change",
+            "acceptance": [
+              {
+                "id": "AC-1",
+                "text": "The synthetic contract check passes",
+                "check": "ut"
+              }
+            ],
+            "scope": {
+              "branch": "issue/2",
+              "base": "main",
+              "paths": [
+                "src"
+              ]
+            },
+            "budget": {
+              "max_attempts": 3,
+              "max_minutes": 45
+            },
+            "docs_version": "atlas-docs-v1",
+            "dependencies": [],
+            "required_checks": []
+          },
+          "approval": {
+            "director": "Fixture Director",
+            "contract": {
+              "revision": "atlas-2-r1",
+              "objective": "Validate the example atlas change",
+              "acceptance": [
+                {
+                  "id": "AC-1",
+                  "text": "The synthetic contract check passes",
+                  "check": "ut"
+                }
+              ],
+              "scope": {
+                "branch": "issue/2",
+                "base": "main",
+                "paths": [
+                  "src"
+                ]
+              },
+              "budget": {
+                "max_attempts": 3,
+                "max_minutes": 45
+              },
+              "docs_version": "atlas-docs-v1",
+              "dependencies": [],
+              "required_checks": []
+            }
+          },
+          "pr": null
+        }
+      ],
+      "required_checks": []
+    },
+    "example/beacon": {
+      "capacity": 2,
+      "docs_version": "beacon-docs-v1",
+      "bases": {
+        "main": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "issues": [
+        {
+          "open": true,
+          "id": "example/beacon#1",
+          "stage": "REVIEWED",
+          "blocked": false,
+          "priority": 10,
+          "impact": 5,
+          "wait_age": 4,
+          "model": "example-local",
+          "attempts_used": 0,
+          "minutes_used": 0,
+          "current": {
+            "revision": "beacon-1-r1",
+            "objective": "Validate the example beacon change",
+            "acceptance": [
+              {
+                "id": "AC-1",
+                "text": "The synthetic contract check passes",
+                "check": "ut"
+              }
+            ],
+            "scope": {
+              "branch": "issue/1",
+              "base": "main",
+              "paths": [
+                "service"
+              ]
+            },
+            "budget": {
+              "max_attempts": 3,
+              "max_minutes": 45
+            },
+            "docs_version": "beacon-docs-v1",
+            "dependencies": [],
+            "required_checks": [
+              "contract-integration"
+            ]
+          },
+          "approval": {
+            "director": "Fixture Director",
+            "contract": {
+              "revision": "beacon-1-r1",
+              "objective": "Validate the example beacon change",
+              "acceptance": [
+                {
+                  "id": "AC-1",
+                  "text": "The synthetic contract check passes",
+                  "check": "ut"
+                }
+              ],
+              "scope": {
+                "branch": "issue/1",
+                "base": "main",
+                "paths": [
+                  "service"
+                ]
+              },
+              "budget": {
+                "max_attempts": 3,
+                "max_minutes": 45
+              },
+              "docs_version": "beacon-docs-v1",
+              "dependencies": [],
+              "required_checks": [
+                "contract-integration"
+              ]
+            }
+          },
+          "pr": {
+            "number": 101,
+            "issue": "example/beacon#1",
+            "draft": true,
+            "branch": "issue/1",
+            "base": "main",
+            "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "changed_paths": [
+              "service/example.txt"
+            ],
+            "checks": {
+              "ci": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-1-r1"
+              },
+              "review": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-1-r1"
+              },
+              "ut": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-1-r1"
+              },
+              "contract-integration": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-1-r1"
+              }
+            },
+            "reported_head": null,
+            "merge": null,
+            "open": true,
+            "reported_revision": null
+          }
+        },
+        {
+          "open": false,
+          "id": "example/beacon#2",
+          "stage": "DONE",
+          "blocked": false,
+          "priority": 0,
+          "impact": 5,
+          "wait_age": 2,
+          "model": "example-local",
+          "attempts_used": 0,
+          "minutes_used": 0,
+          "current": {
+            "revision": "beacon-2-r1",
+            "objective": "Validate the example beacon change",
+            "acceptance": [
+              {
+                "id": "AC-1",
+                "text": "The synthetic contract check passes",
+                "check": "ut"
+              }
+            ],
+            "scope": {
+              "branch": "issue/2",
+              "base": "main",
+              "paths": [
+                "legacy"
+              ]
+            },
+            "budget": {
+              "max_attempts": 3,
+              "max_minutes": 45
+            },
+            "docs_version": "beacon-docs-v1",
+            "dependencies": [],
+            "required_checks": [
+              "contract-integration"
+            ]
+          },
+          "approval": {
+            "director": "Fixture Director",
+            "contract": {
+              "revision": "beacon-2-r1",
+              "objective": "Validate the example beacon change",
+              "acceptance": [
+                {
+                  "id": "AC-1",
+                  "text": "The synthetic contract check passes",
+                  "check": "ut"
+                }
+              ],
+              "scope": {
+                "branch": "issue/2",
+                "base": "main",
+                "paths": [
+                  "legacy"
+                ]
+              },
+              "budget": {
+                "max_attempts": 3,
+                "max_minutes": 45
+              },
+              "docs_version": "beacon-docs-v1",
+              "dependencies": [],
+              "required_checks": [
+                "contract-integration"
+              ]
+            }
+          },
+          "pr": {
+            "number": 102,
+            "issue": "example/beacon#2",
+            "draft": false,
+            "branch": "issue/2",
+            "base": "main",
+            "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "changed_paths": [
+              "legacy/example.txt"
+            ],
+            "checks": {
+              "ci": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-2-r1"
+              },
+              "review": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-2-r1"
+              },
+              "ut": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-2-r1"
+              },
+              "e2e": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-2-r1"
+              },
+              "docs": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-2-r1"
+              },
+              "contract-integration": {
+                "status": "PASS",
+                "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "revision": "beacon-2-r1"
+              }
+            },
+            "reported_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "merge": {
+              "approved_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "merged_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "approved_by": "Fixture Director"
+            },
+            "open": false,
+            "reported_revision": "beacon-2-r1"
+          }
+        }
+      ],
+      "required_checks": [
+        "contract-integration"
+      ]
+    },
+    "example/canopy": {
+      "capacity": 2,
+      "docs_version": "canopy-docs-v1",
+      "bases": {
+        "main": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "issues": [
+        {
+          "open": true,
+          "id": "example/canopy#1",
+          "stage": "READY",
+          "blocked": false,
+          "priority": 10,
+          "impact": 5,
+          "wait_age": 2,
+          "model": "example-local",
+          "attempts_used": 0,
+          "minutes_used": 0,
+          "current": {
+            "revision": "canopy-1-r1",
+            "objective": "Validate the example canopy change",
+            "acceptance": [
+              {
+                "id": "AC-1",
+                "text": "The synthetic contract check passes",
+                "check": "ut"
+              }
+            ],
+            "scope": {
+              "branch": "issue/1",
+              "base": "main",
+              "paths": [
+                "catalog"
+              ]
+            },
+            "budget": {
+              "max_attempts": 3,
+              "max_minutes": 45
+            },
+            "docs_version": "canopy-docs-v1",
+            "dependencies": [
+              "example/beacon#2"
+            ],
+            "required_checks": []
+          },
+          "approval": {
+            "director": "Fixture Director",
+            "contract": {
+              "revision": "canopy-1-r1",
+              "objective": "Validate the example canopy change",
+              "acceptance": [
+                {
+                  "id": "AC-1",
+                  "text": "The synthetic contract check passes",
+                  "check": "ut"
+                }
+              ],
+              "scope": {
+                "branch": "issue/1",
+                "base": "main",
+                "paths": [
+                  "catalog"
+                ]
+              },
+              "budget": {
+                "max_attempts": 3,
+                "max_minutes": 45
+              },
+              "docs_version": "canopy-docs-v1",
+              "dependencies": [
+                "example/beacon#2"
+              ],
+              "required_checks": []
+            }
+          },
+          "pr": null
+        },
+        {
+          "open": true,
+          "id": "example/canopy#2",
+          "stage": "READY",
+          "blocked": false,
+          "priority": 5,
+          "impact": 5,
+          "wait_age": 2,
+          "model": "example-local",
+          "attempts_used": 0,
+          "minutes_used": 0,
+          "current": {
+            "revision": "canopy-2-r1",
+            "objective": "Validate the example canopy change",
+            "acceptance": [
+              {
+                "id": "AC-1",
+                "text": "The synthetic contract check passes",
+                "check": "ut"
+              }
+            ],
+            "scope": {
+              "branch": "issue/2",
+              "base": "main",
+              "paths": [
+                "docs"
+              ]
+            },
+            "budget": {
+              "max_attempts": 3,
+              "max_minutes": 45
+            },
+            "docs_version": "canopy-docs-v1",
+            "dependencies": [
+              "example/atlas#2"
+            ],
+            "required_checks": []
+          },
+          "approval": {
+            "director": "Fixture Director",
+            "contract": {
+              "revision": "canopy-2-r1",
+              "objective": "Validate the example canopy change",
+              "acceptance": [
+                {
+                  "id": "AC-1",
+                  "text": "The synthetic contract check passes",
+                  "check": "ut"
+                }
+              ],
+              "scope": {
+                "branch": "issue/2",
+                "base": "main",
+                "paths": [
+                  "docs"
+                ]
+              },
+              "budget": {
+                "max_attempts": 3,
+                "max_minutes": 45
+              },
+              "docs_version": "canopy-docs-v1",
+              "dependencies": [
+                "example/atlas#2"
+              ],
+              "required_checks": []
+            }
+          },
+          "pr": null
+        }
+      ],
+      "required_checks": []
+    }
+  }
+}

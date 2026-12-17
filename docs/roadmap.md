@@ -40,12 +40,12 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 
 ### M1 — 실제 모델 호출 없이 먼저 결정 검증
 
-- [ ] 허용 Repo만 조회하는 Snapshot Reader (비민감 Fixture 우선).
-- [ ] 사람의 승인 Issue revision/AC/Scope/예산 유효성 검사.
-- [ ] PR HEAD와 최신 CI 상태/의존성 검증.
-- [ ] Priority·Project quota·충돌·LLM Capacity 기반 **최대 N개 병렬 후보** 선택.
-- [ ] 같은 Issue가 두 번 선택되지 않으며 실패 시 WAIT/NEEDS_INPUT/STOP 이유 반환.
-- [ ] Decision JSON과 tests; 결과를 읽기 전용으로 출력. **DB, 자체 Worker, 별도 Adapter 서비스 불필요**.
+- [x] 허용 Repo만 조회하는 Snapshot Reader (비민감 Fixture 우선).
+- [x] 사람의 승인 Issue revision/AC/Scope/예산 유효성 검사.
+- [x] PR HEAD와 최신 CI 상태/의존성 검증.
+- [x] Priority·Project quota·충돌·LLM Capacity 기반 **최대 N개 병렬 후보** 선택.
+- [x] 같은 Issue가 두 번 선택되지 않으며 실패 시 WAIT/NEEDS_INPUT/STOP 이유 반환.
+- [x] Decision JSON과 tests; 결과를 읽기 전용으로 출력. **DB, 자체 Worker, 별도 Adapter 서비스 불필요**.
 
 ### M2~M3 — 실제 개발과 엄격한 완료 판정
 
@@ -75,6 +75,6 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 
 ## 당장 다음 구현
 
-**M1: Stateless Orchestration Dry Run**. 새 서버나 DB를 만들지 않고, **3개 프로젝트의 샘플 Snapshot을 입력받아 안전한 병렬 실행 후보와 각 후보의 다음 단계·근거를 출력**하는 작은 CLI 및 테스트부터 구현한다.
+**M2: Issue → CI → Draft PR.** 승인된 사내 샘플 저장소와 격리 CI에서 Issue 한 건을 실행하고, 실제 Draft PR과 후보 SHA, Run ID 및 검증 결과를 기록한다. M1 로컬 CLI의 재현 방법은 [사용 방법](getting-started.md)에 있다.
 
 실제 Agent/CI/GPU 연결은 사내 보안·모델 호환성/운영 승인 후 진행한다. 이 문서는 실제 사내 실행이 완료되었다는 주장이 아니다.
