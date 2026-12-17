@@ -1,6 +1,6 @@
 # Getting Started — Issue Mode & Mission Mode
 
-> The templates support manual GitHub operation. The M1 CLI evaluates local synthetic snapshots. CI execution, overnight automation and real model integration remain planned.
+> The templates support manual GitHub operation. The M1 CLI evaluates local synthetic snapshots. The M2 rehearsal uses local synthetic commits and mock PR records. Live agent execution, overnight automation and real model integration remain planned.
 
 ## 0. Repository roles and preparation
 
@@ -28,6 +28,8 @@ python3 -m unittest discover -s tests -v
 The command reads a synthetic snapshot and prints two lists in JSON. `decisions` shows the next step or why each issue is held. `run_plans` contains only candidates admitted under the available capacity, including their expected PR HEAD and approved revision. The sample selects `example/beacon#1` for verification, `example/atlas#1` for review, and `example/canopy#1` for implementation.
 
 The allowlist defaults to `allowlist.json` beside the snapshot. Use `--allowlist PATH` to supply it explicitly. Snapshot age is evaluated against the fixture's declared evaluation time. A stale Issue approval or a check bound to a different revision or HEAD holds the candidate. Malformed or stale snapshots print a `STOP` result and exit with status 2. The command makes no network requests, starts no agents, and changes no Issue or PR.
+
+The [M2 pilot guide](m2-pilot.md) shows how to repeat the fake-CI run and what evidence to collect in an approved target environment.
 
 ## 1. Try Issue Mode **today**, manually
 
@@ -100,6 +102,7 @@ Approved Mission + Design/Plan revision + child Issue DAG
 | --- | --- | --- |
 | Architecture, quality gate & templates | Available as Markdown | Maintain as reference docs |
 | Portfolio planning | Read-only CLI for synthetic snapshots | Collect approved live Git/CI observations |
+| M2 Issue to Draft PR | Fake CI run with a real local synthetic commit | Run against an approved Git/CI target and record a real Draft PR |
 | Open a Git Issue, PR, run existing CI | Manual in approved target repo | Integrate and orchestrate automatically |
 | Stage machine and parallel verification | Written contract only | Policy-enforced state transitions and CI checks |
 | Independent Issue Mode | Documented manual workflow | CI-driven Agent runs |

@@ -3,7 +3,7 @@
 **One Director. Many Projects. Parallel Agents. Verified Quality.**
 
 > 2026-12-16 — 새 설계 기준선. **Issue-first · PR-driven · CI-executed · Orchestrate-before-every-run**.
-> 이 저장소는 **설계, 템플릿, M1 로컬 Dry Run**을 제공한다. CI Agent 실행과 사내 LLM 연결은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
+> 이 저장소는 **설계, 템플릿, M1 로컬 Dry Run, M2 모의 실행**을 제공한다. CI Agent 실행과 사내 LLM 연결은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
 
 ## 제품 목표
 
@@ -27,7 +27,9 @@ Mission Mode는 별도 프레임워크가 아니다. **Mission = 상위 Issue + 
 
 **시작하기:** [두 모드의 목표·예시](docs/use-cases.md) · [지금 수동으로 사용하는 방법 / 향후 자동 실행 방법](docs/getting-started.md) · [Mission 실행 계약](docs/mission-mode.md)
 
-> **현재 사용 가능 범위:** Markdown 템플릿을 활용한 수동 GitHub 운영과 가상 스냅샷을 이용한 읽기 전용 실행 후보 판정. CI Agent와 Mission Night Loop는 구현 전이다.
+> **현재 사용 가능 범위:** Markdown 템플릿을 활용한 수동 GitHub 운영과 가상 스냅샷의 읽기 전용 실행 후보 판정과 모의 Draft PR 생성. 실제 CI Agent와 Mission Night Loop는 구현 전이다.
+
+M2 샘플과 공개·사내 Git/CI 실증 절차는 [M2 파일럿 가이드](docs/m2-pilot.md)를 참고하세요.
 
 ## Issue Mode 공통 운영 흐름
 

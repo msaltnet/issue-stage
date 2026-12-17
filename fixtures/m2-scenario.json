@@ -1,0 +1,7 @@
+{
+  "run_id": "m2-canopy-1",
+  "issue": "example/canopy#1",
+  "approved_revision": "canopy-1-r1",
+  "expected_head": null,
+  "agent_result": "pass"
+}
