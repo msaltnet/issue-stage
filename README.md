@@ -3,7 +3,7 @@
 **One Director. Many Projects. Parallel Agents. Verified Quality.**
 
 > 2026-12-16 — 새 설계 기준선. **Issue-first · PR-driven · CI-executed · Orchestrate-before-every-run**.
-> 이 저장소의 현재 기준은 **설계와 템플릿**이다. CI Agent 실행과 사내 LLM 연결은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
+> 이 저장소는 **설계, 템플릿, M1 로컬 Dry Run**을 제공한다. CI Agent 실행과 사내 LLM 연결은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
 
 ## 제품 목표
 
@@ -27,7 +27,7 @@ Mission Mode는 별도 프레임워크가 아니다. **Mission = 상위 Issue + 
 
 **시작하기:** [두 모드의 목표·예시](docs/use-cases.md) · [지금 수동으로 사용하는 방법 / 향후 자동 실행 방법](docs/getting-started.md) · [Mission 실행 계약](docs/mission-mode.md)
 
-> **현재 사용 가능 범위:** Markdown 템플릿을 활용한 **수동 GitHub Issue/PR/CI 관리**. 자동 오케스트레이터, CI Agent, Mission Night Loop는 아직 미구현이다. 실행 가능한 IssueStage CLI 명령은 제공하지 않는다.
+> **현재 사용 가능 범위:** Markdown 템플릿을 활용한 수동 GitHub 운영과 가상 스냅샷을 이용한 읽기 전용 실행 후보 판정. CI Agent와 Mission Night Loop는 구현 전이다.
 
 ## Issue Mode 공통 운영 흐름
 
@@ -96,6 +96,13 @@ Reviewed 상태가 되면 **UT Verified / E2E Verified / Doc Verified**의 세 �
 
 ## 구현 상태
 
-**현재는 두 모드의 설계와 수동 GitHub 운영 가이드만 존재한다.** Scheduler, OpenCode/Claude Code 실행, 사내 Git API 쓰기, GPU 모니터링, 자동 야간 루프, Issue/PR 갱신은 **미구현**이다. 첫 구현은 사내 비민감 샘플 Snapshot을 이용한 **읽기 전용 Portfolio Orchestration Dry Run**이다.
+**M1 Portfolio Orchestration Dry Run.** Python 3.11 이상에서 가상 프로젝트 세 개의 로컬 스냅샷을 읽고 실행 후보와 보류 사유를 JSON으로 출력한다.
+
+~~~sh
+python3 -B -m issue_stage plan fixtures/portfolio.json
+python3 -m unittest discover -s tests -v
+~~~
+
+스케줄러, 에이전트 실행, 사내 Git·CI 연동, GPU 모니터링과 야간 실행은 구현 전이다.
 
 [msalt-studio](https://github.com/msaltnet/msalt-studio)는 이 저장소를 고정 커밋의 서브모듈로 참조한다. 각 저장소는 자체 운영 계약과 상태를 관리한다. 사내 구축에는 회사가 승인한 별도 환경을 사용한다.

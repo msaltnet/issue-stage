@@ -1,10 +1,10 @@
 # Getting Started — Issue Mode & Mission Mode
 
-> **Important (2026-12-16): the automation is NOT implemented.** Today these steps are a **manual GitHub workflow using the supplied templates** and a specification for future CI usage. There is no installable IssueStage CLI, runnable overnight workflow, or demonstrated real-model integration in this repository. Do not interpret examples as available commands.
+> The templates support manual GitHub operation. The M1 CLI evaluates local synthetic snapshots. CI execution, overnight automation and real model integration remain planned.
 
 ## 0. Repository roles and preparation
 
-- **issue-stage (this repository)**: reference product design, contracts, and Markdown templates. It is also included as an **optional Git submodule of msalt-studio**.
+- **issue-stage (this repository)**: product design, contracts, Markdown templates, and the M1 dry-run CLI. It is also included as an **optional Git submodule of msalt-studio**.
 - **Execution repositories**: the project's **approved** Git/Issue/PR/CI service. For company work, only company-authorized internal repos and runner/model infrastructure.
 - **No secrets or company details here**: do not paste internal source, URLs, credentials, proprietary Issue text, or logs into the public design repository.
 
@@ -18,7 +18,16 @@ git clone https://github.com/msaltnet/issue-stage.git
 git submodule update --init issue-stage
 ~~~
 
-This merely retrieves documentation; it does **not** install or start an agent.
+From the Issue Stage checkout, run M1 locally with Python 3.11 or later:
+
+~~~sh
+python3 -B -m issue_stage plan fixtures/portfolio.json
+python3 -m unittest discover -s tests -v
+~~~
+
+The command reads a synthetic snapshot and prints two lists in JSON. `decisions` shows the next step or why each issue is held. `run_plans` contains only candidates admitted under the available capacity, including their expected PR HEAD and approved revision. The sample selects `example/beacon#1` for verification, `example/atlas#1` for review, and `example/canopy#1` for implementation.
+
+The allowlist defaults to `allowlist.json` beside the snapshot. Use `--allowlist PATH` to supply it explicitly. Snapshot age is evaluated against the fixture's declared evaluation time. A stale Issue approval or a check bound to a different revision or HEAD holds the candidate. Malformed or stale snapshots print a `STOP` result and exit with status 2. The command makes no network requests, starts no agents, and changes no Issue or PR.
 
 ## 1. Try Issue Mode **today**, manually
 
@@ -75,8 +84,6 @@ Approved Mission + Design/Plan revision + child Issue DAG
  → morning report + human final decision
 ~~~
 
-**No invented command syntax:** This design deliberately does not suggest an executable issue-stage run/start/mission command because none exists yet. Once M1/M2 are implemented, add tested CI/YAML/CLI examples here rather than hypothetical steps.
-
 ## 4. Operator checklist
 
 - Is this an **Issue** (a scoped change) or **Mission** (an outcome requiring design + multiple issues)?
@@ -92,6 +99,7 @@ Approved Mission + Design/Plan revision + child Issue DAG
 | Capability | Current repository | Future implementation target |
 | --- | --- | --- |
 | Architecture, quality gate & templates | Available as Markdown | Maintain as reference docs |
+| Portfolio planning | Read-only CLI for synthetic snapshots | Collect approved live Git/CI observations |
 | Open a Git Issue, PR, run existing CI | Manual in approved target repo | Integrate and orchestrate automatically |
 | Stage machine and parallel verification | Written contract only | Policy-enforced state transitions and CI checks |
 | Independent Issue Mode | Documented manual workflow | CI-driven Agent runs |

@@ -1,0 +1,8 @@
+{
+  "repos": [
+    "example/atlas",
+    "example/beacon",
+    "example/canopy"
+  ],
+  "max_snapshot_age_seconds": 300
+}
