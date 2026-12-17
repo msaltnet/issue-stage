@@ -50,6 +50,45 @@ PYTHON
 git bundle list-heads "$issue_stage_state/candidate.bundle"
 ~~~
 
+### 로컬 모델로 같은 샘플 검증
+
+운영자가 관리하는 실행 파일을 연결하면 같은 샘플에서 모델이 제안한 JSON을 실제 Git 후보에 반영해 고정 검사로 확인할 수 있다.
+
+~~~sh
+python3 -B -m issue_stage pilot fixtures/m2-scenario.json \
+  --launcher /absolute/path/to/approved-model-launcher > model-pilot.json
+~~~
+
+실행 파일은 표준 입력으로 비민감 카탈로그와 변경 요청을 받고, 표준 출력으로 수정한 JSON 객체 하나를 반환한다. 실행 파일의 작업 디렉터리와 홈은 임시 디렉터리다. 승인된 제공자 연결과 프로세스·네트워크 격리는 실행 환경에서 적용한다. 샘플 파일 경로, Git 명령, 판정 기준은 러너가 고정한다. 시나리오의 `agent_result`는 모의 실행에만 적용된다.
+
+아래는 승인된 로컬 Ollama에 `gemma3:4b`가 설치되어 있을 때 사용할 수 있는 실행 파일 예시다. [Ollama Generate API](https://docs.ollama.com/api/generate)
+
+~~~python
+#!/usr/bin/python3
+import json
+import sys
+import urllib.request
+
+request = urllib.request.Request(
+    "http://127.0.0.1:11434/api/generate",
+    data=json.dumps({
+        "model": "gemma3:4b",
+        "prompt": sys.stdin.read(),
+        "stream": False,
+        "format": "json",
+        "options": {"temperature": 0, "num_predict": 96},
+    }).encode(),
+    headers={"Content-Type": "application/json"},
+)
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with client.open(request, timeout=55) as response:
+    print(json.load(response)["response"])
+~~~
+
+결과는 `local-model-pilot`로 표시하며 Run ID, 승인 리비전, 후보 SHA와 검사 판정을 담는다. 고정 검사와 리비전·HEAD 재조회가 통과하면 `candidate_bundle_base64`를 제공한다. 종료 코드 1은 후보 검사 실패, 2는 입력·실행 오류 또는 재조회 중단을 뜻한다. 결과는 표준 출력으로 전달하고, 원격 게시에는 대상 환경의 별도 승인과 검증이 필요하다.
+
+2026-12-17 로컬 검증에서 OpenCode v2.4.1을 별도 파일·네트워크 네임스페이스에서 실행하고 Ollama의 `qwen3:14b`에만 연결했다. `m2-canopy-1`의 고정 검사가 통과했고, 번들을 다시 열어 후보 `b9ef8fb2e405395969ecea83752e290a0473a3cb`와 카탈로그 내용을 확인했다. 위 예시의 `gemma3:4b`는 Ollama API를 직접 호출하는 경로에서 통과했다.
+
 ## 2. 대상 Git·CI 환경 준비
 
 공개 GitHub로 실증한다면 쓰기 범위를 승인받은 **전용 공개 샘플 저장소**와 비민감 샘플 파일을 사용한다. GitHub Actions에서 공개 시험을 할 때는 GitHub 호스팅 러너를 사용한다. 공개 샘플의 러너와 자격증명은 샘플 저장소에만 접근하도록 격리한다. [GitHub Actions 보안 가이드](https://docs.github.com/en/actions/reference/security/secure-use)

@@ -95,7 +95,7 @@ def bundle_digest(candidate, bundle):
     return hashlib.sha256(bytes.fromhex(candidate) + bundle).hexdigest()
 
 
-def run_candidate(agent_result, deadline):
+def run_candidate(propose, deadline):
     with tempfile.TemporaryDirectory(prefix="issue-stage-candidate-") as temporary:
         workspace = Path(temporary) / "repo"
         workspace.mkdir()
@@ -108,17 +108,14 @@ def run_candidate(agent_result, deadline):
         run_git("commit", "-m", "Seed synthetic catalog")
         baseline = run_git("rev-parse", "HEAD").decode("ascii").strip()
 
-        # The two built-in patches exercise passing and failing check outcomes.
-        # Neither a snapshot nor an Issue can provide file content or a Git command.
-        count = 2 if agent_result == "pass" else 1
-        target.write_bytes(encode({"count": count, "items": ["default", "sample"]}) + b"\n")
+        target.write_bytes(encode(propose(json.loads(target.read_bytes()))) + b"\n")
         run_git("add", "--", PATCH_PATH)
         run_git("commit", "-m", "Add a synthetic catalog item")
         candidate = run_git("rev-parse", "HEAD").decode("ascii").strip()
         changed = run_git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "HEAD")
         require(changed == PATCH_PATH.encode("ascii") + b"\0", "committed fake patch scope")
         catalog = json.loads(run_git("show", f"HEAD:{PATCH_PATH}"))
-        passes = catalog["count"] == len(catalog["items"]) == 2
+        passes = catalog == {"count": 2, "items": ["default", "sample"]}
 
         bundle = None
         if passes:
@@ -217,6 +214,17 @@ def save_state(path, descriptor, state):
             temporary_path.unlink(missing_ok=True)
 
 
+def read_back(allowlist_path, readback_path, policy, scenario, initial, initial_issue, deadline):
+    current_policy = load_json(allowlist_path)
+    require(current_policy == policy, "publication readback policy")
+    latest, latest_issue = observe(load_json(readback_path), current_policy, scenario)
+    initial_facts = {key: value for key, value in initial.items() if key != "snapshot_digest"}
+    latest_facts = {key: value for key, value in latest.items() if key != "snapshot_digest"}
+    require(latest_facts == initial_facts and latest_issue == initial_issue, "publication readback binding")
+    remaining_time(deadline)
+    return latest
+
+
 def simulate(scenario_path, state_dir, snapshot_path, allowlist_path, readback_path):
     deadline = monotonic() + MAX_RUN_SECONDS
     scenario = read_scenario(scenario_path)
@@ -235,15 +243,12 @@ def simulate(scenario_path, state_dir, snapshot_path, allowlist_path, readback_p
             require(summary["input_digest"] == input_digest, "Run ID reused with different input")
         else:
             require(issue not in drafts, "local draft already exists for the selected issue")
-            baseline, candidate, passes, bundle = run_candidate(scenario["agent_result"], deadline)
+            count = 2 if scenario["agent_result"] == "pass" else 1
+            baseline, candidate, passes, bundle = run_candidate(
+                lambda _: {"count": count, "items": ["default", "sample"]}, deadline,
+            )
 
-        current_policy = load_json(allowlist_path)
-        require(current_policy == policy, "publication readback policy")
-        latest, latest_issue = observe(load_json(readback_path), current_policy, scenario)
-        initial_facts = {key: value for key, value in initial.items() if key != "snapshot_digest"}
-        latest_facts = {key: value for key, value in latest.items() if key != "snapshot_digest"}
-        require(latest_facts == initial_facts and latest_issue == initial_issue, "publication readback binding")
-        remaining_time(deadline)
+        latest = read_back(allowlist_path, readback_path, policy, scenario, initial, initial_issue, deadline)
 
         if summary is None:
             status = "PASS" if passes else "FAIL"

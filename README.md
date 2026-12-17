@@ -29,7 +29,7 @@ Mission Mode는 별도 프레임워크가 아니다. **Mission = 상위 Issue + 
 
 > **현재 사용 가능 범위:** Markdown 템플릿을 활용한 수동 GitHub 운영과 가상 스냅샷의 읽기 전용 실행 후보 판정과 모의 Draft PR 생성. 실제 CI Agent와 Mission Night Loop는 구현 전이다.
 
-M2 샘플과 대상 환경의 실증 절차는 [M2 파일럿 가이드](docs/m2-pilot.md)를 참고하세요.
+M2 모의 실행, 로컬 모델로 생성한 샘플 후보의 검증, 대상 Git·CI 환경 실증 절차는 [M2 파일럿 가이드](docs/m2-pilot.md)에 있다.
 
 ## Issue Mode 공통 운영 흐름
 
@@ -105,6 +105,6 @@ python3 -B -m issue_stage plan fixtures/portfolio.json
 python3 -m unittest discover -s tests -v
 ~~~
 
-공개 샘플에서 고정 변경, GitHub Actions 검사, Draft PR 게시를 확인했다. 자동 게시, 실제 에이전트 실행, 스케줄링과 용량 모니터링은 구현 전이다. [실증 기록](docs/m2-pilot.md#공개-github-실증-기록)
+공개 샘플에서 고정 변경, GitHub Actions 검사, Draft PR 게시를 확인했다. 로컬 모델 파일럿에서는 샘플 카탈로그 후보를 검증한다. 자동 게시, 운영 CI의 에이전트 실행, 스케줄링과 용량 모니터링은 구현 전이다. [실증 기록](docs/m2-pilot.md#공개-github-실증-기록)
 
 [msalt-studio](https://github.com/msaltnet/msalt-studio)는 이 저장소를 고정 커밋의 서브모듈로 참조한다. 각 저장소는 자체 운영 계약과 상태를 관리한다. 실행 대상은 운영자가 허용한 Git 호스트, CI 러너와 모델로 구성한다.
