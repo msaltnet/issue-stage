@@ -16,14 +16,17 @@ def main():
     command.add_argument("snapshot", type=Path)
     command.add_argument("--allowlist", type=Path, help="defaults to allowlist.json beside the snapshot")
     simulation = subcommands.add_parser("simulate", help="rehearse one synthetic implementation")
-    simulation.add_argument("scenario", type=Path)
     simulation.add_argument("--state-dir", type=Path, required=True)
-    simulation.add_argument("--snapshot", type=Path, help="defaults to portfolio.json beside the scenario")
-    simulation.add_argument("--allowlist", type=Path, help="defaults to allowlist.json beside the scenario")
-    simulation.add_argument("--readback", type=Path, help="defaults to rereading the snapshot before publication")
+    pilot = subcommands.add_parser("pilot", help="verify a model proposal on the synthetic sample")
+    pilot.add_argument("--launcher", type=Path, required=True, help="absolute path to an approved model launcher")
+    for subcommand in (simulation, pilot):
+        subcommand.add_argument("scenario", type=Path)
+        subcommand.add_argument("--snapshot", type=Path, help="defaults to portfolio.json beside the scenario")
+        subcommand.add_argument("--allowlist", type=Path, help="defaults to allowlist.json beside the scenario")
+        subcommand.add_argument("--readback", type=Path, help="defaults to rereading the input snapshot")
     args = parser.parse_args()
-    if args.command == "simulate":
-        return run_simulation(args)
+    if args.command in ("simulate", "pilot"):
+        return run_sample(args)
     allowlist = args.allowlist or args.snapshot.parent / "allowlist.json"
     try:
         result = plan(load_json(args.snapshot), load_json(allowlist))
@@ -34,15 +37,20 @@ def main():
     return 0
 
 
-def run_simulation(args):
-    from .simulation import PROVENANCE, simulate
+def run_sample(args):
+    if args.command == "pilot":
+        from .pilot import PROVENANCE, pilot as execute
+        execution_argument = args.launcher
+    else:
+        from .simulation import PROVENANCE, simulate as execute
+        execution_argument = args.state_dir
 
     snapshot = args.snapshot or args.scenario.parent / "portfolio.json"
     allowlist = args.allowlist or args.scenario.parent / "allowlist.json"
     try:
-        result = simulate(args.scenario, args.state_dir, snapshot, allowlist, args.readback or snapshot)
+        result = execute(args.scenario, execution_argument, snapshot, allowlist, args.readback or snapshot)
     except (InvalidSnapshot, OSError, RecursionError) as error:
-        rationale = str(error) if isinstance(error, InvalidSnapshot) else "simulation I/O operation failed"
+        rationale = str(error) if isinstance(error, InvalidSnapshot) else "sample execution I/O operation failed"
         print(json.dumps({"status": "STOP", "provenance": PROVENANCE, "rationale": rationale}, indent=2))
         return 2
     print(json.dumps(result, indent=2, sort_keys=True))
