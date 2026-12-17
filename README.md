@@ -3,18 +3,18 @@
 **One Director. Many Projects. Parallel Agents. Verified Quality.**
 
 > 2026-12-16 — 새 설계 기준선. **Issue-first · PR-driven · CI-executed · Orchestrate-before-every-run**.
-> 이 저장소는 **설계, 템플릿, M1 로컬 Dry Run, M2 모의 실행**을 제공한다. CI Agent 실행과 사내 LLM 연결은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
+> 이 저장소는 **설계, 템플릿, M1 로컬 Dry Run, M2 모의 실행**을 제공한다. 실제 에이전트 실행과 운영 환경 연동은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
 
 ## 제품 목표
 
-한 명의 Director가 여러 사내 소프트웨어 프로젝트의 목표·우선순위·완료 조건을 관리하고, **여러 프로젝트의 Agent가 동시에 작업**하며, 승인된 범위에서 밤새 반복적으로 구현·검증·개선한다. Director는 다음 날 **완료 증거와 의사결정이 필요한 일**만 검토한다.
+한 명의 Director가 여러 소프트웨어 프로젝트의 목표·우선순위·완료 조건을 관리하고, **여러 프로젝트의 Agent가 동시에 작업**하며, 승인된 범위에서 밤새 반복적으로 구현·검증·개선한다. Director는 다음 날 **완료 증거와 의사결정이 필요한 일**만 검토한다.
 
 - **Goal ownership**: 무엇을 만들지와 완료 기준은 사람이 결정한다.
-- **Concurrent portfolio**: 독립 프로젝트 Issue를 가용 GPU/모델·CI 용량에 맞춰 **병렬** 수행한다.
+- **Concurrent portfolio**: 독립 프로젝트 Issue를 가용 모델·CI 용량에 맞춰 **병렬** 수행한다.
 - **Every-run orchestration**: 각 실행 시작 시 Issue/PR/Checks/Docs를 다시 읽어 지금 필요한 **한 단계**를 결정한다.
 - **Evidence-first quality**: 완료 조건별 테스트와 검증 증거, 독립 리뷰, 정확한 Commit SHA 없이는 완료로 인정하지 않는다.
 - **Durable by Git**: 목표는 Issue, 변경 후보는 PR/Commit, 실행 증거는 CI/Issue Summary, 재사용할 지식은 Markdown Docs.
-- **On-prem by policy**: 실제 회사 코드·키·로그·모델 정보는 사내 승인된 Git/CI/LLM 경계 밖으로 보내지 않는다.
+- **Environment choice**: 공개·비공개 저장소에서 같은 승인과 검증 절차를 적용하고, Git 호스트·CI 러너·모델은 운영자가 선택한다. 프로젝트 데이터는 허용된 범위에서만 처리한다.
 
 ## 두 가지 핵심 사용 시나리오
 
@@ -29,12 +29,12 @@ Mission Mode는 별도 프레임워크가 아니다. **Mission = 상위 Issue + 
 
 > **현재 사용 가능 범위:** Markdown 템플릿을 활용한 수동 GitHub 운영과 가상 스냅샷의 읽기 전용 실행 후보 판정과 모의 Draft PR 생성. 실제 CI Agent와 Mission Night Loop는 구현 전이다.
 
-M2 샘플과 공개·사내 Git/CI 실증 절차는 [M2 파일럿 가이드](docs/m2-pilot.md)를 참고하세요.
+M2 샘플과 대상 환경의 실증 절차는 [M2 파일럿 가이드](docs/m2-pilot.md)를 참고하세요.
 
 ## Issue Mode 공통 운영 흐름
 
 1. **낮**: Director가 프로젝트마다 Issue에 Goal, Scope, Acceptance Criteria, 의존성, 예산을 쓰고 실행 대상·버전을 승인.
-2. **야간 시작**: 중앙 CI Dispatcher가 허용된 프로젝트의 Issue/PR/CI/Docs 현황을 조회해 작업별 우선순위와 GPU/LLM 여유량 평가.
+2. **야간 시작**: 중앙 CI Dispatcher가 허용된 프로젝트의 Issue/PR/CI/Docs 현황을 조회해 작업별 우선순위와 모델·CI 여유 용량 평가.
 3. **병렬 배정**: 서로 충돌하지 않는 승인 Issue를 독립 CI Job으로 동시에 배정. 한 Issue당 동시 쓰기 실행은 최대 하나.
 4. **매 실행 재판단**: 각 Job 시작 시 Issue revision, 현재 PR HEAD, 체크 결과, 작업 계획·승인을 다시 검증한 후 Implement/Fix/Test/Review/Report 중 한 단계 실행.
 5. **증거 반영**: 결과와 실행 ID를 Issue Comment에 남기고, 코드 변경은 Draft PR에, 테스트/독립 리뷰는 같은 SHA의 Checks/Evidence에, 지속 지식은 문서 PR에 반영.
@@ -66,10 +66,10 @@ Reviewed 상태가 되면 **UT Verified / E2E Verified / Doc Verified**의 세 �
 - **Mission Mode**: 설계/계획을 먼저 검토·승인하고, 여러 유한 야간 실행에서 Child Issue들을 의존성 순서대로 처리. 최종 통합 SHA의 UT/E2E/Docs와 전체 Mission AC를 검증하여 결과물을 제시.
 
 
-- 승인된 **서로 다른 3개 이상 프로젝트**의 Issue를 실제로 동시에 처리하고, 모델/GPU/CI 예산 안에서 완료 또는 안전한 중단까지 진행.
+- 승인된 **서로 다른 3개 이상 프로젝트**의 Issue를 실제로 동시에 처리하고, 모델·CI 예산 안에서 완료 또는 안전한 중단까지 진행.
 - 각 후보 PR은 **AC별 검증 증거·필수 CI·독립 리뷰·현재 SHA 일치**를 갖추고, 모든 필수 항목 통과 시에만 Needs Review 진입.
 - 실패/정체/야간 종료/자원 부족/실행기 재시작 후에도 작업 상태와 증거가 Issue·PR·CI에 남아 중복 변경 없이 다음 실행에서 재평가 가능.
-- 회사 정책 위반·사내 데이터 유출·무승인 병합/배포 **0건**.
+- 프로젝트 정책 위반·데이터 유출·무승인 병합/배포 **0건**.
 - 아침에 Project별 진척, 실패 원인, 개선 근거, 결정이 필요한 항목을 한눈에 검토.
 
 ## 설계 문서
@@ -84,8 +84,8 @@ Reviewed 상태가 되면 **UT Verified / E2E Verified / Doc Verified**의 세 �
 | [Architecture](docs/architecture.md) | 병렬 프로젝트 운영과 매 실행 오케스트레이션 |
 | [Run contract](docs/run-orchestration-contract.md) | 상태 조회·결정·실행·결과 기록 규약 |
 | [Quality gates](docs/quality-gates.md) | AC 기반 엄격한 품질 판정 및 Done Gate |
-| [Night shift](docs/night-shift.md) | 야간 GPU 활용, 용량·동시성·복구 |
-| [Security](docs/security.md) | On-prem 보안 경계와 승인 |
+| [Night shift](docs/night-shift.md) | 야간 용량·동시성·복구 |
+| [Security](docs/security.md) | 환경별 보안 경계와 승인 |
 | [Roadmap](docs/roadmap.md) | 검증 가능한 단계별 구현 계획 |
 
 ## 작성 템플릿
@@ -105,6 +105,6 @@ python3 -B -m issue_stage plan fixtures/portfolio.json
 python3 -m unittest discover -s tests -v
 ~~~
 
-스케줄러, 에이전트 실행, 사내 Git·CI 연동, GPU 모니터링과 야간 실행은 구현 전이다.
+공개 샘플에서 고정 변경, GitHub Actions 검사, Draft PR 게시를 확인했다. 자동 게시, 실제 에이전트 실행, 스케줄링과 용량 모니터링은 구현 전이다. [실증 기록](docs/m2-pilot.md#공개-github-실증-기록)
 
-[msalt-studio](https://github.com/msaltnet/msalt-studio)는 이 저장소를 고정 커밋의 서브모듈로 참조한다. 각 저장소는 자체 운영 계약과 상태를 관리한다. 사내 구축에는 회사가 승인한 별도 환경을 사용한다.
+[msalt-studio](https://github.com/msaltnet/msalt-studio)는 이 저장소를 고정 커밋의 서브모듈로 참조한다. 각 저장소는 자체 운영 계약과 상태를 관리한다. 실행 대상은 운영자가 허용한 Git 호스트, CI 러너와 모델로 구성한다.

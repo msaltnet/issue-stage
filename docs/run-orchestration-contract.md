@@ -14,7 +14,7 @@ Central Dispatcher는 승인된 여러 Project Repository를 **읽기 전용으�
 
 1. 허용 Repo, 인간 승인된 Issue revision, 차단되지 않은 의존성 확인.
 2. 현재 진행 중인 동일 Issue 쓰기 Run 및 충돌 파일/브랜치 여부 확인.
-3. 현재 모델/GPU Capacity, 전체 활성 Job 상한, 프로젝트·모델별 슬롯 확인.
+3. 현재 모델·CI 가용 용량, 전체 활성 Job 상한, 프로젝트·모델별 슬롯 확인.
 4. Director 지정 priority, 기대 영향, 완료가 임박한 검증 작업, 오래 대기한 프로젝트에 대한 공정성으로 정렬.
 5. 수용 가능한 **서로 독립된 여러 Task**를 동시에 CI Job으로 배정.
 6. 실행이 하나라도 완료되면 다음 Dispatch에서 전체 Portfolio를 다시 조회.
@@ -31,7 +31,7 @@ Central Dispatcher는 승인된 여러 Project Repository를 **읽기 전용으�
 | Docs | 관련 README/AGENTS/Architecture의 승인된 현재 버전 |
 | Dependencies | 차단 Issue의 실제 상태 |
 | Execution | 활성 CI Run, 동일 Issue 중복 점유, 지난 결과 |
-| Resources | 모델 queue/inflight/latency, GPU 여유, 야간·정책 상태 |
+| Resources | 모델 요청·지연과 제공자 할당량, CI 슬롯, 실행 시간대·정책 상태 |
 
 정보가 없거나 stale이면 **실행하지 않는다**. LLM Planner는 작업 후보를 제시할 수 있으나 정책 검사 결과를 변경하지 못한다.
 
@@ -64,7 +64,7 @@ run_plan:
   decision: FIX
   rationale: "AC-2 failed on latest CI"
   allowed_scope: ["src/module/**", "tests/module/**"]
-  model_profile: "approved-onprem-profile"
+  model_profile: "approved-model-profile"
   max_minutes: 25
   attempt: 2
   completion_gate: "AC-2 and all mandatory checks on new SHA"

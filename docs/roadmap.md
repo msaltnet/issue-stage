@@ -4,9 +4,9 @@
 
 ## 배경
 
-이전 SQLite/상주 Runner/Adapter 중심 구현을 제거했다. 새로운 기준은 **사내 Git Issue/PR/Docs를 업무와 결과의 정본으로**, CI Runner에서 OpenCode/Claude Code를 직접 실행하는 설계다. 모든 Execution은 현 상태를 다시 읽고 다음 한 단계를 결정한다.
+이전 SQLite/상주 Runner/Adapter 중심 구현을 제거했다. 새로운 기준은 **연결된 Git의 Issue·PR·Docs를 업무와 결과의 정본으로**, CI Runner에서 OpenCode/Claude Code를 직접 실행하는 설계다. 모든 Execution은 현 상태를 다시 읽고 다음 한 단계를 결정한다.
 
-**최종 제품 목표**: 서로 다른 **3개 이상 프로젝트의 승인 Issue를 동시에**, 야간의 여유 On-prem GPU/LLM 환경에서 안전하게 진행하고, **사전 Acceptance Criteria + 필수 자동 검사 + 독립 리뷰 + 동일 SHA**를 충족해야만 사람에게 완료 검토를 요청하는 것.
+**최종 제품 목표**: 서로 다른 **3개 이상 프로젝트의 승인 Issue를 동시에**, 승인된 모델과 CI의 여유 용량으로 안전하게 진행하고, **사전 Acceptance Criteria + 필수 자동 검사 + 독립 리뷰 + 동일 SHA**를 충족해야만 사람에게 완료 검토를 요청하는 것.
 
 ## 두 사용 시나리오의 전달 계획
 
@@ -21,10 +21,10 @@
 | --- | --- | --- |
 | **M0 — Clean Reset** | 기존 Runner/Adapter/SQLite/종속 테스트 제거. 새 ADR, 아키텍처, AC 품질 기준, Issue/PR/Run 템플릿 | 저장소에 오래된 Runner 코드/지침 없음; 새 요구사항·품질/동시성 계약 일치 |
 | **M1 — Portfolio Orchestration Dry Run** | 가상 다중 Repo Issue/PR/CI/Docs Snapshot 수집 → 우선순위·정책 판정 → 병렬 후보와 Run Plan JSON 생성 | 3개 Repo fixture에서 승인/의존성/중복/HEAD/Capacity/충돌 Gate 테스트; 외부 쓰기 0 |
-| **M2 — Issue → CI → Draft PR** | 허용 사내 Git/CI 읽기·쓰기, 격리 OpenCode 실행 (Claude Code는 호환성 검증 후), Issue Run Summary, PR/CI 링크 | 승인 Issue 1건을 실제 수정·테스트해 Draft PR과 정확한 SHA·Run ID·결과 기록 |
+| **M2 — Issue → CI → Draft PR** | 승인된 Git 호스트·CI 연동, 격리 OpenCode 실행 (Claude Code는 호환성 검증 후), Issue Run Summary, PR/CI 링크 | 승인 Issue 1건을 실제 수정·테스트해 Draft PR과 정확한 SHA·Run ID·결과 기록 |
 | **M3 — Strict Quality Loop** | AC별 증거, 고정 CI/테스트, 독립 Reviewer, 회귀/게이트 조작 차단, 반복 개선/중단 | 실패→재작업→최종 SHA의 모든 필수 Gate PASS; 실패/미검증은 Needs Review 진입 0 |
 | **M4 — Concurrent Multi-project** | 중앙 Dispatcher, 전역/Repo/Issue 동시성·Model quota, 격리 Job, 실패 복구 | 서로 다른 3개 Repo에서 실제 **동시** 개발/검증; 한 Issue 중복 Writer 0, 한 프로젝트 실패 시 다른 작업 진행 |
-| **M5 — Autonomous Night Shift** | 예약 실행, GPU/LLM Capacity admission, 우선 서비스 보호, 안전한 중지·재개 | 야간 승인 Task 실행, 부하 상승 시 신규 실행 차단, 오전 Run Summary 확인 |
+| **M5 — Autonomous Night Shift** | 예약 실행, 모델·CI 가용 용량 확인, 우선 서비스 보호, 안전한 중지·재개 | 야간 승인 Task 실행, 부하 상승 시 신규 실행 차단, 오전 Run Summary 확인 |
 | **M6 — Director Review UX** | Issue/PR/CI 기반 Morning Brief, 승인 대기·Blocked·품질 개선 비교 | Director가 여러 프로젝트의 검증 진척과 정확한 SHA 승인 대상만 빠르게 확인 |
 | **M7 — Mission Design Gate** | 상위 Mission Issue, PRD/TRD/테스트 전략, 독립 설계 리뷰와 Director 승인, Child Issue 계획 | 미승인 Mission에서 코드 실행 0, 승인 버전·하위 DAG를 재현 가능 |
 | **M8 — Mission Long Night Loop** | Mission/Child 최신 상태 기반 순차 실행, 독립 Child 병렬, 체크포인트와 중단/재개, 승인 격리 통합 전략 | CI 세션을 여러 번 종료/재시작해도 계획된 Child 진척 재구성; 무승인 새 Task 0 |
@@ -49,7 +49,7 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 
 ### M2~M3 — 실제 개발과 엄격한 완료 판정
 
-- [ ] 승인한 사내 샘플 Repo만 접근하는 격리 CI.
+- [ ] 승인한 샘플 저장소에만 접근하는 격리 CI.
 - [ ] OpenCode/Claude Code CLI(호환성 검증) 직접 호출, Job timeout 및 정책 강제.
 - [ ] Issue revision/현재 PR HEAD를 각 Run 시작/종료 전 readback.
 - [ ] Run 결과를 Issue에, 변경/검증 근거를 PR/CI에, 지속 지식을 Docs PR로 기록.
@@ -58,7 +58,7 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 
 ### M4~M6 — 병렬 운영·밤·감독
 
-- [ ] 3개 이상 프로젝트 병렬 작업의 실제 overlap과 GPU/모델 quota 준수 측정.
+- [ ] 3개 이상 프로젝트 병렬 작업의 실제 overlap과 모델·CI 할당량 준수 측정.
 - [ ] CI Run 재시작/중복 Issue 선택/원격 쓰기 결과 불확실성 시 안전한 readback.
 - [ ] 중요 서비스 부하 시 Dispatch 유보, 프로젝트별 fairness/priority 확인.
 - [ ] 아침 보고서에 실제 증거 링크·미검증 항목·사람 판단 요청 표시.
@@ -75,8 +75,8 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 
 ## 당장 다음 구현
 
-**M2: Issue → CI → Draft PR.** 승인된 사내 샘플 저장소와 격리 CI에서 Issue 한 건을 실행하고, 실제 Draft PR과 후보 SHA, Run ID 및 검증 결과를 기록한다. M1 로컬 CLI의 재현 방법은 [사용 방법](getting-started.md)에 있다.
+**M2: Issue → CI → Draft PR.** 승인된 샘플 저장소에서 실제 에이전트로 Issue 한 건을 실행하고 Draft PR과 후보 SHA, Run ID 및 검증 결과를 기록한다. 고정 변경기를 사용한 공개 GitHub 실증은 완료했다. M1 로컬 CLI의 재현 방법은 [사용 방법](getting-started.md)에 있다.
 
-공개 저장소의 모의 실행과 대상 환경에서의 실증 절차는 [M2 파일럿 가이드](m2-pilot.md)를 따른다.
+모의 실행, 공개 GitHub 실증 기록과 대상 환경의 재현 절차는 [M2 파일럿 가이드](m2-pilot.md)를 따른다.
 
-실제 Agent/CI/GPU 연결은 사내 보안·모델 호환성/운영 승인 후 진행한다. 이 문서는 실제 사내 실행이 완료되었다는 주장이 아니다.
+관리형·자체 호스팅 환경에는 같은 실행 계약을 적용한다. Git 호스트·CI 러너·모델별 권한, 호환성과 용량 지표는 대상 환경에서 확인한다.

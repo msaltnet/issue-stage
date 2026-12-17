@@ -1,6 +1,6 @@
 # Mission — outcome, reviewed design, approved execution plan
 
-> Parent **Git Issue** template for **Mission Mode**. It is a draft until the Director approves its **exact** design and plan revision. Do not insert internal-only content into the public IssueStage reference repository.
+> Parent **Git Issue** template for **Mission Mode**. It is a draft until the Director approves its **exact** design and plan revision. Use public-safe examples in the reference repository and keep private material in its authorized environment.
 
 ## 1. Outcome / Why
 

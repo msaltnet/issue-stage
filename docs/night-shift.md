@@ -1,15 +1,15 @@
 # Night Shift — Multi-project Concurrent Scheduling
 
-**Status: Target design · 2026-12-16 · 실제 사내 스케줄링 미구현**
+**Status: Target design · 2026-12-16 · 운영 스케줄링 구현 전**
 
 ## 목표
 
-Director가 낮에 선택한 **여러 프로젝트의 승인된 Issue**를 밤의 사내 유휴 GPU/LLM 자원을 활용해 자동 병렬 처리하고, 매 실행마다 구현·검증·재개선 단계를 새로 판단한다. **야간 가동률이 아니라 검증된 품질과 일반 업무의 서비스 보호**가 목표다.
+Director가 낮에 선택한 **여러 프로젝트의 승인된 Issue**를 선택한 실행 시간대의 모델·CI 여유 용량으로 자동 병렬 처리하고, 매 실행마다 구현·검증·재개선 단계를 새로 판단한다. **야간 가동률이 아니라 검증된 품질과 일반 업무의 서비스 보호**가 목표다.
 
 ## 시간·자원 게이트
 
-- **Night Window**: 시간대와 시작·종료 시각은 사내 정책/설정으로 정한다 (예: Asia/Seoul 22:00~07:00은 설명용).
-- **Capacity**: GPU utilization/VRAM free만이 아니라 LLM Gateway의 queue depth, inflight requests, throughput, p95 latency, 에러율을 함께 본다.
+- **Night Window**: 시간대와 시작·종료 시각은 운영자가 정한다 (예: Asia/Seoul 22:00~07:00은 설명용).
+- **Capacity**: 모델 사용 한도와 CI 슬롯을 확인한다. 관리형 환경에서는 요청 한도·대기열·지연을 확인한다. 자체 호스팅 환경에서는 제공되는 경우 GPU와 VRAM 지표도 사용한다.
 - **Admission**: Metrics가 수집되지 않거나 불확실한 경우 fail-closed. 승인된 중요 업무의 우선 예약 용량을 남긴다.
 - **Parallelism**: global max jobs, model max concurrent inference, per-project quota, per-repo write limit, per-Issue single writer.
 - **Fairness**: 상위 우선순위를 존중하되 한 프로젝트에 자원이 독점되지 않도록 프로젝트별 점유 상한 및 대기시간 고려.
@@ -65,9 +65,9 @@ Director decisions: A evidence review, B exact-SHA approval, C priority reset
 ## 최종 실증 조건
 
 - 샘플 독립 프로젝트 3개를 동시에 실행하고 전역/모델/프로젝트 슬롯 상한 준수.
-- 모델 서버의 우선 업무 부하를 높였을 때 신규 Dispatch가 중단됨을 확인.
+- 모델 또는 CI의 우선 업무 부하를 높였을 때 신규 Dispatch가 중단됨을 확인.
 - CI 강제 종료/재시도에도 같은 Issue의 두 Writer 중복/중복 PR 생성이 없음.
 - 실패한 한 프로젝트만 중지되고, 다른 프로젝트는 승인·용량·안전 기준 안에서 계속 진행.
 - 아침 요약에서 미검증 항목을 PASS로 표시하지 않음.
 
-자원 판단은 실제 사내 GPU/LLM 시스템의 지원 API와 운영 정책 검증 후에만 활성화한다.
+환경별 용량 판단은 CI와 모델 제공자의 지표·할당량 및 운영 정책을 검증한 뒤 활성화한다.
