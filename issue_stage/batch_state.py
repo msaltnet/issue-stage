@@ -1,17 +1,20 @@
-"""One durable batch per locked directory. Only the dispatcher updates it."""
+"""One durable batch per locked directory. Serialize claims and writer checkpoints."""
 
 import re
+from threading import Lock
 
 from .recovery import digest, save_state
 from .snapshot import load_json, mapping, require, string
 
 
 class BatchState:
-    def __init__(self, directory, fd, run_id, initial, fail_issue):
+    def __init__(self, directory, fd, run_id, initial, fail_issue, local_remote=False):
         self.path = directory / "batch.json"
         self.fd = fd
         self.durable = run_id is not None
         self.entries = {}
+        self.lock = Lock()
+        require(not local_remote or self.durable, "local remote requires batch ID")
         marker = directory / "batch-required"
         require(not marker.is_symlink() and not self.path.is_symlink(), "batch state paths")
         if marker.exists() or self.path.exists():
@@ -20,7 +23,7 @@ class BatchState:
             return
 
         string(run_id, "batch ID", re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}"))
-        self.binding = digest([1, run_id, initial, fail_issue])
+        self.binding = digest([2 if local_remote else 1, run_id, initial, fail_issue])
         if not marker.exists():
             save_state(marker, fd, {"binding": self.binding})
             self.save()
@@ -40,5 +43,6 @@ class BatchState:
             })
 
     def record(self, result):
-        self.entries[result["issue"]] = result
-        self.save()
+        with self.lock:
+            self.entries[result["issue"]] = result
+            self.save()
