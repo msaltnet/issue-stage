@@ -1,0 +1,19 @@
+{
+  "approved": {
+    "issue": "example/demo#1",
+    "pr": "example/demo#2",
+    "revision": "r1",
+    "baseline": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "writer": "dev",
+  "reviewer": "qa",
+  "acceptance": {
+    "AC-1": "ut",
+    "AC-2": "e2e",
+    "AC-3": "docs"
+  },
+  "attempts": 4,
+  "seconds": 600,
+  "tokens": 5000,
+  "stagnation": 2
+}

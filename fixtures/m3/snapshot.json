@@ -1,0 +1,108 @@
+{
+  "candidate": {
+    "issue": "example/demo#1",
+    "pr": "example/demo#2",
+    "revision": "r1",
+    "baseline": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "run": "42"
+  },
+  "jobs": {
+    "review": {
+      "gate": "review",
+      "candidate": {
+        "issue": "example/demo#1",
+        "pr": "example/demo#2",
+        "revision": "r1",
+        "baseline": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "run": "42"
+      },
+      "status": "PASS",
+      "job": "1",
+      "evidence": "artifact/42/review",
+      "criteria": [],
+      "actor": "qa",
+      "blocking": 0
+    },
+    "ci": {
+      "gate": "ci",
+      "candidate": {
+        "issue": "example/demo#1",
+        "pr": "example/demo#2",
+        "revision": "r1",
+        "baseline": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "run": "42"
+      },
+      "status": "PASS",
+      "job": "2",
+      "evidence": "artifact/42/ci",
+      "criteria": []
+    },
+    "ut": {
+      "gate": "ut",
+      "candidate": {
+        "issue": "example/demo#1",
+        "pr": "example/demo#2",
+        "revision": "r1",
+        "baseline": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "run": "42"
+      },
+      "status": "PASS",
+      "job": "3",
+      "evidence": "artifact/42/ut",
+      "criteria": [
+        "AC-1"
+      ],
+      "review_job": "1"
+    },
+    "e2e": {
+      "gate": "e2e",
+      "candidate": {
+        "issue": "example/demo#1",
+        "pr": "example/demo#2",
+        "revision": "r1",
+        "baseline": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "run": "42"
+      },
+      "status": "PASS",
+      "job": "4",
+      "evidence": "artifact/42/e2e",
+      "criteria": [
+        "AC-2"
+      ],
+      "review_job": "1"
+    },
+    "docs": {
+      "gate": "docs",
+      "candidate": {
+        "issue": "example/demo#1",
+        "pr": "example/demo#2",
+        "revision": "r1",
+        "baseline": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "run": "42"
+      },
+      "status": "PASS",
+      "job": "5",
+      "evidence": "artifact/42/docs",
+      "criteria": [
+        "AC-3"
+      ],
+      "review_job": "1"
+    }
+  },
+  "authorized": true,
+  "scope": true,
+  "baseline": true,
+  "no_regression": true,
+  "integrity": true,
+  "fix_allowed": true,
+  "attempts": 1,
+  "seconds": 30,
+  "tokens": 100,
+  "stagnation": 0
+}

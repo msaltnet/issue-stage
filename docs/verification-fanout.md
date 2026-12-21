@@ -1,6 +1,6 @@
 # Verification Fan-out / Fan-in — UT · E2E · Docs
 
-**Status: design contract · 2026-12-16.** This document describes the required state machine and proof rules, not an already running CI workflow.
+**Status: design contract · 2026-12-16.** The [M3 guide](m3.md) describes the read-only evaluator and hosted PR checks. Remote stage transitions remain planned.
 
 ## Decision
 
