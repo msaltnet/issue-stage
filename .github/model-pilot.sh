@@ -74,31 +74,20 @@ build() {
         tail -c 500 "$scratch/pull.log" | sed -E 's#https?://[^ ]+#registry#g'
         exit 1
     fi
-    # Keep the one-turn catalog task small enough for CPU inference.
-    docker exec -i "$download" sh -c 'cat > /tmp/Modelfile' <<'MODEL'
-FROM qwen3:4b
-TEMPLATE """{{ if .Tools }}{{ end }}{{ range .Messages }}{{ if eq .Role "user" }}<|im_start|>user
-{{ .Content }}<|im_end|>
-{{ end }}{{ end }}<|im_start|>assistant
-<think>
-
-</think>
-
-"""
-PARAMETER temperature 0
-PARAMETER num_predict 100
-PARAMETER num_ctx 2048
-PARAMETER stop "<|im_end|>"
-MODEL
-    docker exec "$download" ollama create catalog-pilot -f /tmp/Modelfile
     docker rm -f "$download" >/dev/null
     printf '%s  %s\n' "$model_manifest" "$scratch/models/manifests/registry.ollama.ai/library/qwen3/4b" | sha256sum -c -
 
     docker run -d --user "$(id -u):$(id -g)" -e HOME=/tmp --name "$inference" --network none --cap-drop ALL --security-opt no-new-privileges \
         -e OLLAMA_MODELS=/models -v "$scratch/models:/models:ro" "$image" >/dev/null
     wait_for_model_server "$inference"
+    local pid
+    pid=$(docker inspect --format '{{.State.Pid}}' "$inference")
+    sudo nsenter -t "$pid" -n -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups \
+        timeout 420 python3 -B "$GITHUB_WORKSPACE/control/.github/catalog_endpoint.py" &
+    local endpoint=$!
+    trap "kill $endpoint 2>/dev/null || true; docker rm -f '$inference' >/dev/null 2>&1 || true" EXIT
     cat > "$scratch/tools/opencode.json" <<'JSON'
-{"model":"ollama/catalog-pilot:latest","providers":{"ollama":{"settings":{"baseURL":"http://127.0.0.1:11434/v1"}}},"permissions":[{"action":"*","resource":"*","effect":"deny"}]}
+{"model":"pilot/catalog","providers":{"pilot":{"package":"@opencode/ai/providers/openai-compatible","settings":{"baseURL":"http://127.0.0.1:11435/v1","apiKey":"local"},"models":{"catalog":{}}}},"permissions":[{"action":"*","resource":"*","effect":"deny"}]}
 JSON
     docker exec "$inference" ollama list
     local prompt='Append "sample" to items and update count. Preserve existing items and order. Return only the complete JSON object, without markdown.
@@ -109,7 +98,7 @@ JSON
         -e HOME=/work -e OPENCODE_CONFIG=/tools/opencode.json \
         -e DISABLE_AUTOUPDATE=true -e OPENCODE_DISABLE_MODELS_FETCH=true \
         -v "$scratch/tools:/tools:ro" --entrypoint /tools/opencode "$image" \
-        --standalone run --model ollama/catalog-pilot:latest "$prompt" > "$scratch/proposal.txt"
+        --standalone run --model pilot/catalog "$prompt" > "$scratch/proposal.txt"
 
     python3 -B - "$scratch/proposal.txt" <<'PY'
 import json
