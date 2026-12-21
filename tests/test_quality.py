@@ -86,3 +86,18 @@ class QualityTest(unittest.TestCase):
             expected = "STAGNATED" if key == "stagnation" else "PAUSED"
             self.assertEqual(self.decision()["decision"], expected)
             self.data[key] = 0
+
+    def test_final_guards_audit_and_types(self):
+        self.current["integrity"] = False
+        self.assertEqual(self.decision()["decision"], "BLOCKED")
+        self.current["integrity"] = True
+        self.current["seconds"] = self.policy["seconds"]
+        self.assertEqual(self.decision()["decision"], "PAUSED")
+        self.current["seconds"] = 30
+        self.current["jobs"]["review"]["blocking"] = False
+        result = evaluate(self.policy, self.data, lambda: self.current)
+        self.assertEqual(result["reason"], "refresh_jobs")
+        self.current["report"].pop("risks")
+        self.assertEqual(self.decision()["decision"], "REPORT")
+        self.jobs["docs"].update(status="FAIL", review_job="old")
+        self.assertEqual(self.decision()["reason"], "stale_evidence")

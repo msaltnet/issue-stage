@@ -31,6 +31,8 @@ Mission Mode는 별도 프레임워크가 아니다. **Mission = 상위 Issue + 
 
 M2 모의 실행, 로컬 모델로 생성한 샘플 후보의 검증, 대상 Git·CI 환경 실증 절차는 [M2 파일럿 가이드](docs/m2-pilot.md)에 있다.
 
+[M3 품질 판정 가이드](docs/m3.md)에서 독립 리뷰와 동일 SHA의 UT·E2E·Docs 증거를 검증하는 CLI와 PR 검증 절차를 확인할 수 있다.
+
 ## Issue Mode 공통 운영 흐름
 
 1. **낮**: Director가 프로젝트마다 Issue에 Goal, Scope, Acceptance Criteria, 의존성, 예산을 쓰고 실행 대상·버전을 승인.

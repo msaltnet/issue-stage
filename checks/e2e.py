@@ -28,6 +28,7 @@ class Rework(unittest.TestCase):
             expect("FIX")
             current["candidate"].update(head="c" * 40, run="43")
             expect("WAIT")
+            current["attempts"] = 2
             snapshot.update(candidate=current["candidate"], attempts=2)
             expect("WAIT")
             old = snapshot["jobs"]
@@ -41,7 +42,8 @@ class Rework(unittest.TestCase):
                     job["review_job"] = "new-review"
                 snapshot["jobs"][gate] = job
                 expect("REPORT" if gate == "e2e" else "VERIFY")
-            current["report"] = dict(candidate=current["candidate"], jobs=snapshot["jobs"])
+            current["report"].update(candidate=current["candidate"], jobs=snapshot["jobs"],
+                                     issue_summary="issue/1/43", pr_summary="pr/2/43")
             expect("NEEDS_REVIEW")
 
 

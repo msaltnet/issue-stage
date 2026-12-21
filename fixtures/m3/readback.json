@@ -192,6 +192,19 @@
         ],
         "review_job": "1"
       }
-    }
-  }
+    },
+    "decision": "VERIFIED",
+    "risks": "Synthetic example only",
+    "issue_summary": "issue/1/42",
+    "pr_summary": "pr/2/42"
+  },
+  "scope": true,
+  "baseline": true,
+  "no_regression": true,
+  "integrity": true,
+  "fix_allowed": true,
+  "attempts": 1,
+  "seconds": 30,
+  "tokens": 100,
+  "stagnation": 0
 }
