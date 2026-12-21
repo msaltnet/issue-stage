@@ -90,7 +90,7 @@ build() {
 {"model":"pilot/catalog","providers":{"pilot":{"package":"@opencode/ai/providers/openai-compatible","settings":{"baseURL":"http://127.0.0.1:11435/v1","apiKey":"local"},"models":{"catalog":{}}}},"permissions":[{"action":"*","resource":"*","effect":"deny"}]}
 JSON
     docker exec "$inference" ollama list
-    local prompt='Append "sample" to items and update count. Preserve existing items and order. Return only the complete JSON object, without markdown.
+    local prompt='Edit the following JSON catalog. Append "sample" as a new second string in the items array. Keep "default" as the first string. Increment the original count by one so it equals the new array length. Return just the edited object with keys count (integer) and items (list of strings).
 {"count":1,"items":["default"]}
 /no_think'
     timeout 360 docker run --rm --network "container:$inference" --cap-drop ALL \
@@ -134,7 +134,9 @@ PY
     test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = fixtures/m2-catalog.json
     git show HEAD:fixtures/m2-catalog.json | python3 -B -c '
 import json, sys
-if json.load(sys.stdin) != {"count": 2, "items": ["default", "sample"]}:
+catalog = json.load(sys.stdin)
+print("Checked catalog:", json.dumps(catalog))
+if catalog != {"count": 2, "items": ["default", "sample"]}:
     raise SystemExit("AC-1 failed")
 print("AC-1 passed")'
     python3 -B -m unittest discover -s tests -q
