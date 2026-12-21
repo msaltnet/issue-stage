@@ -1,4 +1,4 @@
-"""Bounded M4 rehearsal on disposable local repositories. No remote writes."""
+"""Bounded M4 rehearsal on disposable local repositories. No external writes."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -13,6 +13,7 @@ import tempfile
 from threading import Barrier, BrokenBarrierError
 from time import monotonic, monotonic_ns
 
+from .local_remote import publish, readback
 from .batch_state import BatchState
 from .planner import plan
 from .quality import FANOUT
@@ -60,7 +61,7 @@ def check(workspace, deadline, head, name, gate):
     return dict(head=head, status=status, start_ns=started, end_ns=monotonic_ns())
 
 
-def execute(proposal, pool, fail_issue, refresh, ready):
+def execute(proposal, pool, fail_issue, refresh, ready, publisher=None):
     issue = proposal["issue"]
     name = issue.split("/")[1].split("#")[0]
     result = dict(issue=issue, status="BLOCKED", checks={})
@@ -99,6 +100,8 @@ def execute(proposal, pool, fail_issue, refresh, ready):
                 return dict(result, status="STALE")
             states = {record["status"] for record in checks.values()}
             if states == {"PASS"} and all(record["head"] == head for record in checks.values()):
+                if publisher:
+                    return publisher(proposal, workspace, deadline, result, refresh)
                 result["status"] = "PASS"
             elif "FAIL" in states:
                 result["status"] = "FAIL"
@@ -107,7 +110,7 @@ def execute(proposal, pool, fail_issue, refresh, ready):
     return result
 
 
-def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None):
+def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local_remote=False):
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(state_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -115,12 +118,12 @@ def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "BUSY", "runs": []}
-        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id)
+        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote)
     finally:
         os.close(fd)
 
 
-def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id):
+def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote):
     def observe():
         return plan(load_json(snapshot), load_json(allowlist))
 
@@ -137,7 +140,8 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id):
     def refresh():
         return observe()["snapshot_digest"] == digest
 
-    batch = BatchState(state_dir, fd, run_id, initial, fail_issue)
+    batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote)
+    publisher = partial(publish, state_dir, batch) if local_remote else None
     reused = sorted(batch.entries)
     pending = [item for item in selected if item["issue"] not in batch.entries]
     with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
@@ -146,10 +150,16 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id):
         for item in pending:
             # If the process dies after this claim, the outcome stays UNKNOWN.
             batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
-            jobs.append(writers.submit(execute, item, checks, fail_issue, refresh, ready))
+            jobs.append(writers.submit(execute, item, checks, fail_issue, refresh, ready, publisher))
         for job in as_completed(jobs):
-            batch.record(job.result())
+            result = job.result()
+            if result["status"] != "PUBLISHING":
+                batch.record(result)
     runs = [batch.entries[item["issue"]] for item in selected]
+    if local_remote:
+        runs = [readback(state_dir, batch.binding, item, run)
+                if run["status"] == "PUBLISHING" else run
+                for item, run in zip(selected, runs)]
     overlap = 0
     # Never compare monotonic clocks from different dispatcher processes.
     if not reused and len(runs) == WRITERS and all("writer_end_ns" in run for run in runs):
@@ -169,11 +179,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--run-id", help="persist one batch in the state directory")
+    parser.add_argument("--local-remote", action="store_true", help="publish to local bare Git repositories")
     parser.add_argument("--fail-issue", choices=sorted(ISSUES))
     args = parser.parse_args()
     try:
         report = dispatch(Path("fixtures/m4.json"), Path("fixtures/allowlist.json"),
-                          args.state_dir, args.fail_issue, args.run_id)
+                          args.state_dir, args.fail_issue, args.run_id, args.local_remote)
     except (InvalidSnapshot, OSError, RecursionError):
         print(json.dumps({"status": "STOP"}))
         sys.exit(2)
