@@ -17,6 +17,8 @@ python3 -B -m unittest discover -s tests -v
 
 샘플은 `example/canopy#1`의 승인 리비전 `canopy-1-r1`을 사용한다. M1 계획에서 구현 후보를 고른 뒤 임시 Git 저장소에서 고정된 샘플 변경을 커밋하고 검사한다. stdout의 `provenance`는 `offline-simulation`이다. 실행 요약과 Draft PR 기록은 상태 디렉터리의 `state.json`에 저장된다. 같은 명령을 두 번 실행해도 요약과 Draft PR은 각각 한 건이다.
 
+프로세스 중단 후에는 [M4 복구 가이드](m4-recovery.md)에 따라 같은 상태 디렉터리에서 재시도한다.
+
 - 모의 입력과 기록은 공개 가능한 가상 데이터다. 비공개 Issue·코드·로그와 자격증명은 프로젝트에서 승인한 경계에 보관한다.
 - 모의 Git 커밋 SHA는 로컬에서 만든 실제 Git 객체의 SHA다. M1 입력에 들어 있는 가상 저장소의 기준 SHA와는 별개다.
 - `--snapshot`과 `--allowlist`로 다른 가상 입력을 지정할 수 있다. `--readback`을 사용하면 게시 직전의 별도 스냅샷을 공급해 리비전 또는 HEAD가 바뀐 상황을 재현할 수 있다.
