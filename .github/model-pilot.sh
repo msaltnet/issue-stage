@@ -48,6 +48,7 @@ wait_for_model_server() {
         fi
         sleep 1
     done
+    docker logs --tail 12 "$1"
     return 1
 }
 
@@ -66,14 +67,17 @@ build() {
     tar -xzf "$scratch/opencode.tar.gz" -C "$scratch/tools" opencode
 
     docker pull "$image"
-    docker run -d --name "$download" --cap-drop ALL --security-opt no-new-privileges \
+    docker run -d --user "$(id -u):$(id -g)" -e HOME=/tmp --name "$download" --cap-drop ALL --security-opt no-new-privileges \
         -e OLLAMA_MODELS=/models -v "$scratch/models:/models" "$image" >/dev/null
     wait_for_model_server "$download"
-    docker exec "$download" ollama pull "$model" > "$scratch/pull.log" 2>&1
+    if ! docker exec "$download" ollama pull "$model" > "$scratch/pull.log" 2>&1; then
+        tail -c 500 "$scratch/pull.log" | sed -E 's#https?://[^ ]+#registry#g'
+        exit 1
+    fi
     docker rm -f "$download" >/dev/null
     printf '%s  %s\n' "$model_manifest" "$scratch/models/manifests/registry.ollama.ai/library/qwen3/4b" | sha256sum -c -
 
-    docker run -d --name "$inference" --network none --cap-drop ALL --security-opt no-new-privileges \
+    docker run -d --user "$(id -u):$(id -g)" -e HOME=/tmp --name "$inference" --network none --cap-drop ALL --security-opt no-new-privileges \
         -e OLLAMA_MODELS=/models -v "$scratch/models:/models:ro" "$image" >/dev/null
     wait_for_model_server "$inference"
     cat > "$scratch/tools/opencode.json" <<'JSON'
