@@ -1,0 +1,78 @@
+name: M3 quality
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: m3-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+jobs:
+  policy-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check existing test and workflow baseline
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git diff --check "$BASE"...HEAD
+          git diff --exit-code --no-renames --diff-filter=ACDMRTUXB --quiet "$BASE"...HEAD -- .github/workflows/simulation.yml
+          git diff --exit-code --no-renames --diff-filter=DMRTUXB --quiet "$BASE"...HEAD -- tests/
+  verify:
+    needs: policy-review
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [ut, e2e, docs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ut: ${{ steps.proof.outputs.ut }}
+      e2e: ${{ steps.proof.outputs.e2e }}
+      docs: ${{ steps.proof.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - id: proof
+        env:
+          GATE: ${{ matrix.gate }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          case "$GATE" in
+            ut) python3 -m compileall -q issue_stage && python3 -m unittest discover -s tests -v ;;
+            e2e) python3 checks/e2e.py ;;
+            docs) python3 checks/docs.py ;;
+            *) exit 1 ;;
+          esac
+          echo "$GATE=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+  fan-in:
+    needs: [policy-review, verify]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all three proofs and current open HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REVIEW: ${{ needs.policy-review.result }}
+          VERIFY: ${{ needs.verify.result }}
+          UT: ${{ needs.verify.outputs.ut }}
+          E2E: ${{ needs.verify.outputs.e2e }}
+          DOCS: ${{ needs.verify.outputs.docs }}
+        run: |
+          test "$REVIEW" = success
+          test "$VERIFY" = success
+          for proof in "$UT" "$E2E" "$DOCS"; do test "$proof" = "$HEAD_SHA"; done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state=="open") | .head.sha')" = "$HEAD_SHA"
+          echo "UT / E2E / Docs passed on $HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"

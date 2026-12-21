@@ -24,7 +24,20 @@ def main():
         subcommand.add_argument("--snapshot", type=Path, help="defaults to portfolio.json beside the scenario")
         subcommand.add_argument("--allowlist", type=Path, help="defaults to allowlist.json beside the scenario")
         subcommand.add_argument("--readback", type=Path, help="defaults to rereading the input snapshot")
+    quality = subcommands.add_parser("quality", help="evaluate a read-only M3 snapshot")
+    for name in ("policy", "snapshot", "readback"):
+        quality.add_argument(name, type=Path)
     args = parser.parse_args()
+    if args.command == "quality":
+        from .quality import evaluate
+        try:
+            result = evaluate(load_json(args.policy), load_json(args.snapshot),
+                              lambda: load_json(args.readback))
+        except (InvalidSnapshot, RecursionError) as error:
+            print(json.dumps({"decision": "STOP", "reason": str(error)}))
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result["decision"] == "NEEDS_REVIEW" else 1
     if args.command in ("simulate", "pilot"):
         return run_sample(args)
     allowlist = args.allowlist or args.snapshot.parent / "allowlist.json"
