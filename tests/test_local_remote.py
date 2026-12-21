@@ -1,6 +1,7 @@
 """Exercise real local Git transactions without network or external projects."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -47,7 +48,8 @@ class LocalRemote(unittest.TestCase):
     def crash(self, when):
         self.data["capacity"]["global"] = 1
         self.snapshot.write_text(json.dumps(self.data))
-        proc = subprocess.run([sys.executable, "-c", CRASH, when, self.state], timeout=40)
+        proc = subprocess.run([sys.executable, "-c", CRASH, when, self.state], timeout=40,
+                              env={**os.environ, "TMPDIR": str(self.state)})
         self.assertEqual(proc.returncode, 77)
         stored = (self.state / "batch.json").read_bytes()
         with patch.object(concurrent, "execute", side_effect=AssertionError("duplicate writer")), \
