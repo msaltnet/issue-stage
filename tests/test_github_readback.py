@@ -13,6 +13,9 @@ class GitHubReadback(unittest.TestCase):
         override = patch.object(reader, "REVISION", revision)
         override.start()
         self.addCleanup(override.stop)
+        ci_override = patch.object(reader, "CI_RUN", 12)
+        ci_override.start()
+        self.addCleanup(ci_override.stop)
         run = f"({reader.URL}/actions/runs/{reader.RUN})"
         self.pr = dict(number=9, user=dict(login="msaltnet"), body=run, state="open", merged_at=None,
                        head=dict(repo=dict(full_name=reader.REPO), ref=reader.BRANCH, sha=reader.HEAD),
@@ -21,7 +24,7 @@ class GitHubReadback(unittest.TestCase):
             f"<!-- issue-stage-run:{reader.RUN} -->\n{run} ({reader.URL}/pull/9) "
             f"`{revision}` `{reader.BASE}` `{reader.HEAD}`"))]
         success = dict(status="completed", conclusion="success")
-        self.check = dict(id=42, name="simulation", app=dict(slug="github-actions"),
+        self.check = dict(id=42, pull_requests=[], name="simulation", app=dict(slug="github-actions"),
                           head_sha=reader.HEAD, details_url=f"{reader.URL}/actions/runs/12/job/42", **success)
         self.responses = {
             "issues/8": dict(title="sample", body="body", comments=1),
@@ -29,10 +32,13 @@ class GitHubReadback(unittest.TestCase):
             f"pulls?state=all&head=msaltnet:{reader.BRANCH}&per_page=100": [self.pr],
             "issues/8/comments?per_page=100": self.comments,
             f"actions/runs/{reader.RUN}": dict(id=reader.RUN, event="push", head_sha=reader.WORKFLOW_HEAD,
+                                               head_repository=dict(full_name=reader.REPO), head_branch="pilot/hosted-m2-8",
                                                path=".github/workflows/m2-hosted.yml", **success),
             f"commits/{reader.HEAD}/check-runs?filter=latest&per_page=100":
                 dict(total_count=1, check_runs=[self.check]),
-            "actions/runs/12": dict(id=12, event="pull_request", path=".github/workflows/simulation.yml",
+            "actions/runs/12": dict(id=12, event="pull_request", pull_requests=[],
+                                    head_branch=reader.BRANCH, head_repository=dict(full_name=reader.REPO),
+                                    path=".github/workflows/simulation.yml",
                                     head_sha=reader.HEAD, **success),
         }
 
@@ -67,6 +73,18 @@ class GitHubReadback(unittest.TestCase):
                                 (self.responses["actions/runs/12"], "event", "push")):
             with self.subTest(key=key), patch.dict(obj, {key: value}):
                 self.assertEqual(reader.reconcile(self.responses.__getitem__), {"status": "HOLD"})
+
+    def test_same_sha_on_another_pull_cannot_confirm(self):
+        ci = self.responses["actions/runs/12"]
+        for obj, change in ((ci, {"pull_requests": [{"number": 999}]}),
+                            (self.check, {"pull_requests": [{"number": 999}]}),
+                            (ci, {"head_branch": "other"}),
+                            (ci, {"head_repository": {"full_name": "other/fork"}}),
+                            (self.check, {"details_url": f"{reader.URL}/actions/runs/13/job/42"})):
+            with self.subTest(change=change), patch.dict(obj, change):
+                self.assertEqual(reader.reconcile(self.responses.__getitem__), {"status": "HOLD"})
+        ci["pull_requests"] = [{"number": 9}]
+        self.assertEqual(reader.reconcile(self.responses.__getitem__)["status"], "OBSERVED")
 
     def test_second_read_changes_or_is_unavailable(self):
         def changing(path):

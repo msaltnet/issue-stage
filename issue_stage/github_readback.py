@@ -13,6 +13,8 @@ REPO = "msaltnet/issue-stage"
 URL = "https://github.com/" + REPO
 # Known publication intent from the hosted pilot. Never derive identity from comments.
 ISSUE = 8
+PULL = 9
+CI_RUN = 50721805403
 BRANCH = "pilot/issue-8"
 REVISION = "e67f4400240d17f85f9ed641989295050db08d92e6f76d435b1c0e7a370bcb1b"
 BASE = "e9b6dd79f7a62530345b200c98e2a41fe174023b"
@@ -42,7 +44,8 @@ def collect(get):
     pulls = get(f"pulls?state=all&head=msaltnet:{BRANCH}&per_page=100")
     pr = unique(pulls, "unique pull request")
     run_url = f"{URL}/actions/runs/{RUN}"
-    require(pr["head"]["repo"]["full_name"] == REPO and pr["head"]["ref"] == BRANCH
+    require(pr["number"] == PULL
+            and pr["head"]["repo"]["full_name"] == REPO and pr["head"]["ref"] == BRANCH
             and pr["head"]["sha"] == HEAD and pr["base"]["ref"] == "main"
             and pr["base"]["sha"] == BASE and pr["user"]["login"] == "msaltnet"
             and (pr["state"] == "open" or pr["merged_at"])
@@ -61,6 +64,7 @@ def collect(get):
     # Candidate generation ran on the workflow branch. PR CI must cover the candidate itself.
     source = get(f"actions/runs/{RUN}")
     require(source["id"] == RUN and source["head_sha"] == WORKFLOW_HEAD
+            and source["head_repository"]["full_name"] == REPO and source["head_branch"] == "pilot/hosted-m2-8"
             and source["path"] == ".github/workflows/m2-hosted.yml" and source["event"] == "push"
             and source["status"] == "completed" and source["conclusion"] == "success",
             "hosted pilot run")
@@ -75,8 +79,16 @@ def collect(get):
                          check["details_url"])
     require(match and int(match[2]) == check["id"], "check job link")
     ci_id = int(match[1])
+    require(ci_id == CI_RUN, "expected pilot CI run")
     ci = get(f"actions/runs/{ci_id}")
+    # GitHub returns empty associations for this merged pilot. Bind its known
+    # run, branch and repository independently, rejecting contrary evidence.
+    for evidence in (ci, check):
+        links = evidence["pull_requests"]
+        require(isinstance(links, list) and [link["number"] for link in links] in ([], [PULL]),
+                "candidate pull association")
     require(ci["id"] == ci_id and ci["event"] == "pull_request"
+            and ci["head_branch"] == BRANCH and ci["head_repository"]["full_name"] == REPO
             and ci["path"] == ".github/workflows/simulation.yml" and ci["head_sha"] == HEAD
             and ci["status"] == "completed" and ci["conclusion"] == "success", "candidate CI")
     return dict(ci=ci_id, issue=ISSUE, pull=pr["number"], state="merged" if pr["merged_at"] else "open",
