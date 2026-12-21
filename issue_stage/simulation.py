@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 from time import monotonic
 
+from .recovery import checkpoint, digest, encode, resume, save_state
 from .planner import plan, within
 from .snapshot import ISSUE, SHA, InvalidSnapshot, load_json, mapping, present, require, string
 
@@ -22,10 +23,6 @@ SAMPLE_ISSUE = "example/canopy#1"
 PATCH_PATH = "catalog/items.json"
 CHECK_NAME = "synthetic-catalog-count"
 MAX_RUN_SECONDS = 60
-
-
-def encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
 def read_scenario(path):
@@ -153,7 +150,11 @@ def load_state(path):
     if not path.exists() and not path.is_symlink():
         return {"version": 1, "draft_pulls": {}, "run_summaries": {}}
     require(path.is_file() and not path.is_symlink(), "regular simulation state file")
-    state = mapping(load_json(path), "simulation state")
+    return validate_state(load_json(path))
+
+
+def validate_state(state):
+    state = mapping(state, "simulation state")
     require(type(state.get("version")) is int and state["version"] == 1, "simulation state version")
     drafts = mapping(state.get("draft_pulls"), "stored drafts")
     summaries = mapping(state.get("run_summaries"), "stored summaries")
@@ -200,20 +201,6 @@ def claim_state(directory):
         os.close(descriptor)
 
 
-def save_state(path, descriptor, state):
-    with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, prefix=".state-",
-                                     delete=False) as temporary:
-        temporary_path = Path(temporary.name)
-        try:
-            temporary.write(encode(state) + b"\n")
-            temporary.flush()
-            os.fsync(temporary.fileno())
-            os.replace(temporary_path, path)
-            os.fsync(descriptor)
-        finally:
-            temporary_path.unlink(missing_ok=True)
-
-
 def read_back(allowlist_path, readback_path, policy, scenario, initial, initial_issue, deadline):
     current_policy = load_json(allowlist_path)
     require(current_policy == policy, "publication readback policy")
@@ -235,14 +222,24 @@ def simulate(scenario_path, state_dir, snapshot_path, allowlist_path, readback_p
     with claim_state(state_dir) as descriptor:
         state = load_state(state_path)
         initial, initial_issue = observe(load_json(snapshot_path), policy, scenario)
-        input_digest = hashlib.sha256(encode({"scenario": scenario, "plan": initial})).hexdigest()
+        input_digest = digest({"scenario": scenario, "plan": initial})
+        journal = state_dir / "recovery.json"
+        binding = digest({"input": input_digest, "policy": policy})
+        prepared = resume(journal, state, binding)
+        before = digest(state)
         summaries = state["run_summaries"]
         drafts = state["draft_pulls"]
         summary = summaries.get(run_id)
         if summary:
             require(summary["input_digest"] == input_digest, "Run ID reused with different input")
+        elif prepared:
+            summary = mapping(prepared.get("summary"), "prepared summary")
+            require(summary.get("input_digest") == input_digest, "prepared input")
         else:
             require(issue not in drafts, "local draft already exists for the selected issue")
+            read_back(allowlist_path, readback_path, policy, scenario, initial, initial_issue, deadline)
+            checkpoint(journal, descriptor,
+                       {"phase": "WRITING", "binding": binding, "before": before})
             count = 2 if scenario["agent_result"] == "pass" else 1
             baseline, candidate, passes, bundle = run_candidate(
                 lambda _: {"count": count, "items": ["default", "sample"]}, deadline,
@@ -275,10 +272,25 @@ def simulate(scenario_path, state_dir, snapshot_path, allowlist_path, readback_p
                 "candidate_bundle_digest": bundle_digest(candidate, bundle) if passes else None,
             }
             summary["check"] = check_from(summary)
+        publishing = run_id not in summaries
+        if publishing:
             summaries[run_id] = summary
-            if passes:
+            if summary["status"] == "PASS":
                 drafts[issue] = draft_from(summary)
+            state["journal_version"] = 1
+            validate_state(state)
+            after = digest(state)
+            if prepared:
+                require(after == prepared.get("after"), "prepared state binding")
+            else:
+                checkpoint(journal, descriptor, {
+                    "phase": "PREPARED", "binding": binding, "before": before,
+                    "after": after, "summary": summary,
+                })
             save_state(state_path, descriptor, state)
+            require(digest(load_state(state_path)) == after, "published state readback")
+        if prepared or publishing:
+            checkpoint(journal, descriptor, {"phase": "COMMITTED", "after": digest(state)})
         # A failed run never returns a draft from a later, successful run.
         draft = drafts[issue] if summary["status"] == "PASS" else None
         result = {key: value for key, value in summary.items() if key != "candidate_bundle_base64"}
