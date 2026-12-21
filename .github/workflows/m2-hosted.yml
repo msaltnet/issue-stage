@@ -1,0 +1,46 @@
+name: M2 hosted model pilot
+
+on:
+  push:
+    branches: [pilot/hosted-m2-8]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: m2-public-pilot-8
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PILOT_ISSUE: "8"
+      PILOT_REVISION: e67f4400240d17f85f9ed641989295050db08d92e6f76d435b1c0e7a370bcb1b
+      PILOT_BASE: e9b6dd79f7a62530345b200c98e2a41fe174023b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PILOT_BASE }}
+          fetch-depth: 0
+          path: candidate
+          persist-credentials: false
+      - name: Validate the approved target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash control/.github/model-pilot.sh observe
+      - name: Generate and verify the model candidate
+        run: bash control/.github/model-pilot.sh build
+      - name: Read back the approved target and record the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash control/.github/model-pilot.sh observe
+          bash control/.github/model-pilot.sh report
