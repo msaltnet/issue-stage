@@ -90,8 +90,7 @@ build() {
 {"model":"pilot/catalog","providers":{"pilot":{"package":"@opencode/ai/providers/openai-compatible","settings":{"baseURL":"http://127.0.0.1:11435/v1","apiKey":"local"},"models":{"catalog":{}}}},"permissions":[{"action":"*","resource":"*","effect":"deny"}]}
 JSON
     docker exec "$inference" ollama list
-    local prompt='Edit the following JSON catalog. Append "sample" as a new second string in the items array. Keep "default" as the first string. Increment the original count by one so it equals the new array length. Return just the edited object with keys count (integer) and items (list of strings).
-{"count":1,"items":["default"]}
+    local prompt='Create the updated catalog. Initially there is one string named default and count is one. Append "sample" after default. Set count to the total number of items after insertion. Output an object with exactly two keys: items (array of both strings in order) and count (integer).
 /no_think'
     timeout 360 docker run --rm --network "container:$inference" --cap-drop ALL \
         --security-opt no-new-privileges --tmpfs /work --workdir /work \

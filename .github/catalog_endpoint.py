@@ -19,7 +19,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         payload = {
-            "model": "qwen3:4b", "prompt": content[content.index("Edit the following JSON catalog."):content.index("/no_think")], "think": False,
+            "model": "qwen3:4b", "prompt": content[content.index("Create the updated catalog."):content.index("/no_think")], "think": False,
             "format": "json", "stream": False,
             "options": {"temperature": 0, "num_predict": 256, "num_ctx": 2048},
         }
