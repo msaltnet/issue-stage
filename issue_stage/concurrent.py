@@ -1,0 +1,166 @@
+"""Bounded M4 rehearsal on disposable local repositories. No remote writes."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from threading import Barrier, BrokenBarrierError
+from time import monotonic, monotonic_ns
+
+from .planner import plan
+from .quality import FANOUT
+from .simulation import PATCH_PATH, encode, git
+from .snapshot import InvalidSnapshot, load_json, require
+
+PROJECTS = ("atlas", "beacon", "canopy")
+ISSUES = {f"example/{name}#1" for name in PROJECTS}
+WRITERS = 3
+VERIFIERS = 6
+
+
+def seed(workspace, name, deadline):
+    run = partial(git, workspace, deadline)
+    run("init", "--template=", "--object-format=sha1", "--initial-branch=main")
+    target = workspace / PATCH_PATH
+    target.parent.mkdir()
+    target.write_bytes(encode({"items": [name], "count": 1}) + b"\n")
+    (workspace / "README.md").write_text(f"Catalog: {name}, sample\n")
+    run("add", "--", PATCH_PATH, "README.md")
+    run("commit", "-m", "Seed synthetic project")
+    return run("rev-parse", "HEAD").decode().strip()
+
+
+def check(workspace, deadline, head, name, gate):
+    run = partial(git, workspace, deadline)
+    started = monotonic_ns()
+    try:
+        raw = run("show", f"{head}:{PATCH_PATH}")
+        if gate == "ut":
+            passed = json.loads(raw) == {"items": [name, "sample"], "count": 2}
+        elif gate == "e2e":
+            # Exercise a separate consumer against the checked-out catalog.
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c",
+                 "import json; print(*json.load(open('catalog/items.json'))['items'])"],
+                cwd=workspace, env={}, timeout=5, capture_output=True, check=True)
+            passed = proc.stdout == f"{name} sample\n".encode()
+        else:
+            expected = "Catalog: " + ", ".join(json.loads(raw)["items"]) + "\n"
+            passed = run("show", f"{head}:README.md").decode() == expected
+        status = "PASS" if passed else "FAIL"
+    except (ValueError, OSError, subprocess.SubprocessError):
+        status = "BLOCKED"
+    return dict(head=head, status=status, start_ns=started, end_ns=monotonic_ns())
+
+
+def execute(proposal, pool, fail_issue, refresh, ready):
+    issue = proposal["issue"]
+    name = issue.split("/")[1].split("#")[0]
+    result = dict(issue=issue, status="BLOCKED", checks={})
+    deadline = monotonic() + 30
+    try:
+        with tempfile.TemporaryDirectory(prefix=f"m4-{name}-") as directory:
+            workspace = Path(directory)
+            run = partial(git, workspace, deadline)
+            base = seed(workspace, name, deadline)
+            require(base == proposal["expected_base_sha"], "seed baseline")
+            # Align prepared writers for the overlap experiment. A failed peer
+            # must not prevent independent projects from committing.
+            try:
+                ready.wait(timeout=2)
+            except BrokenBarrierError:
+                pass
+            if not refresh():
+                return dict(result, status="STALE")
+            result["writer_start_ns"] = monotonic_ns()
+            run("switch", "-c", "issue/1")
+            catalog = {"items": [name, "sample"], "count": 1 if issue == fail_issue else 2}
+            (workspace / PATCH_PATH).write_bytes(encode(catalog) + b"\n")
+            run("add", "--", PATCH_PATH)
+            if not refresh():
+                return dict(result, status="STALE")
+            run("commit", "-m", "Extend synthetic catalog")
+            head = run("rev-parse", "HEAD").decode().strip()
+            result.update(head=head, writer_end_ns=monotonic_ns())
+            require(run("diff", "--name-only", "-z", base, head) == PATCH_PATH.encode() + b"\0",
+                    "catalog-only patch")
+            jobs = {gate: pool.submit(check, workspace, deadline, head, name, gate)
+                    for gate in FANOUT}
+            checks = {gate: job.result() for gate, job in jobs.items()}
+            result["checks"] = checks
+            if run("rev-parse", "HEAD").decode().strip() != head or not refresh():
+                return dict(result, status="STALE")
+            states = {record["status"] for record in checks.values()}
+            if states == {"PASS"} and all(record["head"] == head for record in checks.values()):
+                result["status"] = "PASS"
+            elif "FAIL" in states:
+                result["status"] = "FAIL"
+    except (OSError, InvalidSnapshot):
+        result["status"] = "BLOCKED"
+    return result
+
+
+def dispatch(snapshot, allowlist, state_dir, fail_issue=None):
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(state_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"status": "BUSY", "runs": []}
+        return run_batch(snapshot, allowlist, fail_issue)
+    finally:
+        os.close(fd)
+
+
+def run_batch(snapshot, allowlist, fail_issue):
+    def observe():
+        return plan(load_json(snapshot), load_json(allowlist))
+
+    initial = observe()
+    selected = initial["run_plans"]
+    require(len(selected) <= WRITERS, "writer limit")
+    for item in selected:
+        require(item["issue"] in ISSUES and item["decision"] == "IMPLEMENT"
+                and item["model"] == "example-local" and item["branch"] == "issue/1"
+                and item["base"] == "main" and item["allowed_paths"] == ["catalog"],
+                "fixed synthetic project")
+    digest = initial["snapshot_digest"]
+
+    def refresh():
+        return observe()["snapshot_digest"] == digest
+
+    with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
+        ready = Barrier(len(selected) or 1)
+        jobs = [writers.submit(execute, item, checks, fail_issue, refresh, ready) for item in selected]
+        runs = [job.result() for job in jobs]
+    overlap = 0
+    if len(runs) == WRITERS and all("writer_end_ns" in run for run in runs):
+        overlap = max(0, min(run["writer_end_ns"] for run in runs)
+                      - max(run["writer_start_ns"] for run in runs))
+    status = "PASS" if overlap > 0 and all(run["status"] == "PASS" for run in runs) else "HOLD"
+    if not refresh():
+        status = "STALE"
+    return dict(status=status, snapshot_digest=digest, decisions=initial["decisions"],
+                runs=runs, three_writer_overlap_ns=overlap)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--fail-issue", choices=sorted(ISSUES))
+    args = parser.parse_args()
+    try:
+        report = dispatch(Path("fixtures/m4.json"), Path("fixtures/allowlist.json"),
+                          args.state_dir, args.fail_issue)
+    except (InvalidSnapshot, OSError, RecursionError):
+        print(json.dumps({"status": "STOP"}))
+        sys.exit(2)
+    print(json.dumps(report, indent=2))
+    sys.exit(0 if report["status"] == "PASS" and report["three_writer_overlap_ns"] > 0 else 1)

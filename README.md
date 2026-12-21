@@ -110,3 +110,5 @@ python3 -m unittest discover -s tests -v
 공개 샘플에서 고정 변경, GitHub Actions 검사, Draft PR 게시를 확인했다. 로컬 모델 파일럿에서는 샘플 카탈로그 후보를 검증한다. 자동 게시, 운영 CI의 에이전트 실행, 스케줄링과 용량 모니터링은 구현 전이다. [실증 기록](docs/m2-pilot.md#공개-github-실증-기록)
 
 [msalt-studio](https://github.com/msaltnet/msalt-studio)는 이 저장소를 고정 커밋의 서브모듈로 참조한다. 각 저장소는 자체 운영 계약과 상태를 관리한다. 실행 대상은 운영자가 허용한 Git 호스트, CI 러너와 모델로 구성한다.
+
+[M4 동시 실행 파일럿](docs/m4.md)은 임시 Git 저장소 3개의 쓰기 구간과 실패 격리를 측정한다.
