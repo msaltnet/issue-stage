@@ -1,7 +1,7 @@
 """Bounded M4 rehearsal on disposable local repositories. No remote writes."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import partial
 import fcntl
 import json
@@ -13,6 +13,7 @@ import tempfile
 from threading import Barrier, BrokenBarrierError
 from time import monotonic, monotonic_ns
 
+from .batch_state import BatchState
 from .planner import plan
 from .quality import FANOUT
 from .simulation import PATCH_PATH, encode, git
@@ -106,7 +107,7 @@ def execute(proposal, pool, fail_issue, refresh, ready):
     return result
 
 
-def dispatch(snapshot, allowlist, state_dir, fail_issue=None):
+def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None):
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(state_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -114,12 +115,12 @@ def dispatch(snapshot, allowlist, state_dir, fail_issue=None):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "BUSY", "runs": []}
-        return run_batch(snapshot, allowlist, fail_issue)
+        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id)
     finally:
         os.close(fd)
 
 
-def run_batch(snapshot, allowlist, fail_issue):
+def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id):
     def observe():
         return plan(load_json(snapshot), load_json(allowlist))
 
@@ -136,29 +137,43 @@ def run_batch(snapshot, allowlist, fail_issue):
     def refresh():
         return observe()["snapshot_digest"] == digest
 
+    batch = BatchState(state_dir, fd, run_id, initial, fail_issue)
+    reused = sorted(batch.entries)
+    pending = [item for item in selected if item["issue"] not in batch.entries]
     with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
-        ready = Barrier(len(selected) or 1)
-        jobs = [writers.submit(execute, item, checks, fail_issue, refresh, ready) for item in selected]
-        runs = [job.result() for job in jobs]
+        ready = Barrier(len(pending) or 1)
+        jobs = []
+        for item in pending:
+            # If the process dies after this claim, the outcome stays UNKNOWN.
+            batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
+            jobs.append(writers.submit(execute, item, checks, fail_issue, refresh, ready))
+        for job in as_completed(jobs):
+            batch.record(job.result())
+    runs = [batch.entries[item["issue"]] for item in selected]
     overlap = 0
-    if len(runs) == WRITERS and all("writer_end_ns" in run for run in runs):
+    # Never compare monotonic clocks from different dispatcher processes.
+    if not reused and len(runs) == WRITERS and all("writer_end_ns" in run for run in runs):
         overlap = max(0, min(run["writer_end_ns"] for run in runs)
                       - max(run["writer_start_ns"] for run in runs))
     status = "PASS" if overlap > 0 and all(run["status"] == "PASS" for run in runs) else "HOLD"
     if not refresh():
         status = "STALE"
-    return dict(status=status, snapshot_digest=digest, decisions=initial["decisions"],
-                runs=runs, three_writer_overlap_ns=overlap)
+    report = dict(status=status, snapshot_digest=digest, decisions=initial["decisions"],
+                  runs=runs, three_writer_overlap_ns=overlap)
+    if batch.durable:
+        report.update(run_id=run_id, reused_issues=reused)
+    return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--run-id", help="persist one batch in the state directory")
     parser.add_argument("--fail-issue", choices=sorted(ISSUES))
     args = parser.parse_args()
     try:
         report = dispatch(Path("fixtures/m4.json"), Path("fixtures/allowlist.json"),
-                          args.state_dir, args.fail_issue)
+                          args.state_dir, args.fail_issue, args.run_id)
     except (InvalidSnapshot, OSError, RecursionError):
         print(json.dumps({"status": "STOP"}))
         sys.exit(2)
