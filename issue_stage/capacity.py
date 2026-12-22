@@ -1,0 +1,96 @@
+"""Shared writer reservations and bounded verifier slots for the local M4 pilot."""
+
+from collections import Counter
+from contextlib import contextmanager
+import fcntl
+import os
+from time import monotonic, sleep
+
+from .claims import acquire
+from .planner import admission
+from .recovery import digest, save_state
+from .snapshot import load_json, mapping, read_snapshot, require
+
+
+@contextmanager
+def slot(directory, name, count, deadline):
+    """Hold one file lock until the operation finishes or the process exits."""
+    while monotonic() < deadline:
+        for index in range(count):
+            path = directory / f"{name}-{index}.lock"
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                yield
+                return
+            finally:
+                os.close(fd)
+        sleep(0.01)
+    require(False, "capacity lock timeout")
+
+
+class SharedCapacity:
+    def __init__(self, directory, snapshot, policy):
+        self.directory = directory
+        self.projects, self.issues, self.active = read_snapshot(snapshot, policy)
+        self.limits = snapshot["capacity"]
+        quotas = {repo: project["capacity"] for repo, project in self.projects.items()}
+        self.binding = digest([policy, self.limits, quotas, self.active])
+        self.path = directory / "capacity.json"
+
+    @contextmanager
+    def ledger(self):
+        with slot(self.directory, "capacity", 1, monotonic() + 5):
+            marker = self.directory / "capacity-required"
+            fd = os.open(self.directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                require(not marker.is_symlink() and not self.path.is_symlink(), "capacity paths")
+                if not marker.exists() and not self.path.exists():
+                    reservations = {}
+                    yield reservations
+                    save_state(marker, fd, {"binding": self.binding})
+                    self.save(fd, reservations)
+                    return
+                require(marker.is_file() and self.path.is_file()
+                        and load_json(marker) == {"binding": self.binding}, "capacity policy or state")
+                data = mapping(load_json(self.path), "capacity state")
+                reservations = mapping(data.get("reservations"), "reservations")
+                before = digest([self.binding, reservations])
+                require(data.get("checksum") == before, "capacity checksum")
+                yield reservations
+                if digest([self.binding, reservations]) != before:
+                    self.save(fd, reservations)
+            finally:
+                os.close(fd)
+
+    def save(self, fd, reservations):
+        save_state(self.path, fd, {"reservations": reservations,
+                                   "checksum": digest([self.binding, reservations])})
+
+    def reserve(self, item, binding, refresh):
+        issue = item["issue"]
+        repo = issue.split("#")[0]
+        with self.ledger() as reservations:
+            if (self.directory / digest(issue)).exists() or issue in reservations:
+                return None, "CLAIMED_ELSEWHERE"
+            occupied = self.active + list(reservations.values())
+            rejected = admission(self.issues[issue], repo, self.projects[repo], self.limits, occupied,
+                                 Counter(run["issue"].split("#")[0] for run in occupied),
+                                 Counter(run["model"] for run in occupied))
+            if rejected:
+                return None, rejected[1]
+            guard = acquire(self.directory, issue, binding, refresh)
+            if guard is None:
+                return None, "CLAIMED_ELSEWHERE"
+            reservations[issue] = dict(issue=issue, branch=item["branch"], paths=item["allowed_paths"],
+                                       model=item["model"], binding=binding)
+        return guard, None
+
+    def release(self, issue, binding):
+        with self.ledger() as reservations:
+            require(issue in reservations and reservations[issue]["binding"] == binding,
+                    "reservation owner")
+            del reservations[issue]
