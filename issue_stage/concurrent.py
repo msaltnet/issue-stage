@@ -22,7 +22,7 @@ from .local_remote import publish, readback
 from .batch_state import BatchState
 from .planner import plan
 from .quality import FANOUT
-from .simulation import PATCH_PATH, encode, git
+from .simulation import PATCH_PATH, encode, git, git_show
 from .snapshot import InvalidSnapshot, load_json, require
 
 PROJECTS = ("atlas", "beacon", "canopy")
@@ -43,11 +43,11 @@ def seed(workspace, name, deadline):
     return run("rev-parse", "HEAD").decode().strip()
 
 
-def check(workspace, deadline, head, name, gate):
-    run = partial(git, workspace, deadline)
+def check(workspace, deadline, head, name, gate, *, pass_fds=()):
+    show = partial(git_show, workspace, deadline, pass_fds=pass_fds)
     started = monotonic_ns()
     try:
-        raw = run("show", f"{head}:{PATCH_PATH}")
+        raw = show(f"{head}:{PATCH_PATH}")
         if gate == "ut":
             passed = json.loads(raw) == {"items": [name, "sample"], "count": 2}
         elif gate == "e2e":
@@ -55,11 +55,11 @@ def check(workspace, deadline, head, name, gate):
             proc = subprocess.run(
                 [sys.executable, "-I", "-c",
                  "import json; print(*json.load(open('catalog/items.json'))['items'])"],
-                cwd=workspace, env={}, timeout=5, capture_output=True, check=True)
+                cwd=workspace, env={}, pass_fds=pass_fds, timeout=5, capture_output=True, check=True)
             passed = proc.stdout == f"{name} sample\n".encode()
         else:
             expected = "Catalog: " + ", ".join(json.loads(raw)["items"]) + "\n"
-            passed = run("show", f"{head}:README.md").decode() == expected
+            passed = show(f"{head}:README.md").decode() == expected
         status = "PASS" if passed else "FAIL"
     except (ValueError, OSError, subprocess.SubprocessError):
         status = "BLOCKED"
@@ -69,8 +69,9 @@ def check(workspace, deadline, head, name, gate):
 def shared_check(directory, workspace, deadline, head, name, gate):
     started = monotonic_ns()
     try:
-        with slot(directory, "verify", VERIFIERS, deadline):
-            return check(workspace, deadline, head, name, gate)
+        with slot(directory, "verify", VERIFIERS, deadline) as fd:
+            require(fd > 2, "verifier descriptor overlaps standard streams")
+            return check(workspace, deadline, head, name, gate, pass_fds=(fd,))
     except (InvalidSnapshot, OSError):
         # Return evidence so the writer drains every peer before releasing capacity.
         return dict(head=head, status="BLOCKED", start_ns=started, end_ns=monotonic_ns())

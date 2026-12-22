@@ -15,17 +15,18 @@ from .snapshot import load_json, mapping, read_snapshot, require
 
 @contextmanager
 def slot(directory, name, count, deadline):
-    """Hold one file lock until the operation finishes or the process exits."""
+    """Close our copy on exit. A verifier child may still hold the same flock."""
+    access = os.O_RDONLY if name == "verify" else os.O_RDWR
     while monotonic() < deadline:
         for index in range(count):
             path = directory / f"{name}-{index}.lock"
-            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fd = os.open(path, access | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             try:
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     continue
-                yield
+                yield fd
                 return
             finally:
                 os.close(fd)
