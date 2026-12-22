@@ -19,7 +19,8 @@ import sys
 import time
 
 deadline = time.monotonic() + 10
-while os.getppid() != int(sys.argv[1]) and time.monotonic() < deadline:
+while (os.getppid() != int(sys.argv[1]) and time.monotonic() < deadline
+       and not Path(sys.argv[2]).exists()):
     time.sleep(.01)
 if os.getppid() == int(sys.argv[1]):
     print("adopted", flush=True)
@@ -39,7 +40,10 @@ def crash(*args):
     subprocess.Popen([sys.executable, "-c", sys.argv[2], str(os.getppid()), root / "finish"],
                      start_new_session=True)
     os._exit(73)
-pilot.execute = crash
+if sys.argv[2:]:
+    pilot.execute = crash
+if "timeout" in sys.argv[3:]:
+    pilot.supervision.DRAIN_SECONDS = 0
 report = pilot.dispatch(root / "input", Path("fixtures/allowlist.json"), root / "state",
                         run_id="trial", claims_dir=root / "claims", supervised=True)
 print(json.dumps(report))
@@ -93,11 +97,21 @@ class Supervision(unittest.TestCase):
         child.communicate(timeout=15)
         self.assertIn(ISSUE, self.reservations())
 
-        retry = CRASH.replace("pilot.execute = crash", "")
-        result = subprocess.run([sys.executable, "-c", retry, self.root],
+        result = subprocess.run([sys.executable, "-c", CRASH, self.root],
                                 capture_output=True, timeout=15, check=True)
         self.assertEqual(json.loads(result.stdout)["recovered_reservations"], [])
         self.assertIn(ISSUE, self.reservations())
+
+    def test_drain_timeout_keeps_reservation(self):
+        child = subprocess.Popen([sys.executable, "-c", CRASH, self.root, ORPHAN, "timeout"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            self.assertNotEqual(child.wait(timeout=5), 0)
+            self.assertIn(ISSUE, self.reservations())
+        finally:
+            (self.root / "finish").touch()
+            _, errors = child.communicate(timeout=15)
+        self.assertIn("descendant drain timeout", errors)
 
     def test_replaced_claim_stops_recovery(self):
         child = self.start_crash()
