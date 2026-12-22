@@ -64,7 +64,11 @@ def remaining_time(deadline):
     return remaining
 
 
-def git(workspace, deadline, *args):
+def git_show(workspace, deadline, object_name, *, pass_fds=()):
+    return git(workspace, deadline, "show", object_name, pass_fds=pass_fds)
+
+
+def git(workspace, deadline, *args, pass_fds=()):
     # Fresh configuration, an empty init template and a fixed identity make
     # commits reproducible and prevent caller repository settings from running hooks.
     env = {
@@ -82,7 +86,7 @@ def git(workspace, deadline, *args):
         return subprocess.run(
             ["git", "-c", f"core.hooksPath={os.devnull}", *args],
             cwd=workspace, env=env, check=True, capture_output=True,
-            timeout=min(10, remaining_time(deadline)),
+            timeout=min(10, remaining_time(deadline)), pass_fds=pass_fds,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         raise InvalidSnapshot("isolated Git operation failed") from None
