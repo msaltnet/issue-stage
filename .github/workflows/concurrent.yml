@@ -28,11 +28,3 @@ jobs:
           python3 -m issue_stage.concurrent --state-dir "$state" > "$state/retry.json"
           cat "$state/failure.json" "$state/retry.json"
           jq -r '"Three writer overlap (ns) " + (.three_writer_overlap_ns | tostring)' "$state/retry.json" >> "$GITHUB_STEP_SUMMARY"
-          for trial in failure retry; do
-            jq -e '.resources | [.elapsed_ns, .dispatcher_cpu_us, .children_cpu_us,
-              .dispatcher_peak_rss_kib, .largest_child_peak_rss_kib] |
-              all(.[]; type == "number" and . > 0)' "$state/$trial.json"
-            jq -r --arg trial "$trial" '
-              "- \($trial) (\(.status)) elapsed \(.resources.elapsed_ns) ns, CPU (dispatcher / children) \(.resources.dispatcher_cpu_us) / \(.resources.children_cpu_us) µs, peak RSS (dispatcher / largest child) \(.resources.dispatcher_peak_rss_kib) / \(.resources.largest_child_peak_rss_kib) KiB"
-            ' "$state/$trial.json" >> "$GITHUB_STEP_SUMMARY"
-          done
