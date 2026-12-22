@@ -65,8 +65,13 @@ def check(workspace, deadline, head, name, gate):
 
 
 def shared_check(directory, workspace, deadline, head, name, gate):
-    with slot(directory, "verify", VERIFIERS, deadline):
-        return check(workspace, deadline, head, name, gate)
+    started = monotonic_ns()
+    try:
+        with slot(directory, "verify", VERIFIERS, deadline):
+            return check(workspace, deadline, head, name, gate)
+    except (InvalidSnapshot, OSError):
+        # Return evidence so the writer drains every peer before releasing capacity.
+        return dict(head=head, status="BLOCKED", start_ns=started, end_ns=monotonic_ns())
 
 
 def execute(proposal, pool, fail_issue, refresh, ready, publisher=None, verifier=None):

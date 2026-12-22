@@ -130,7 +130,9 @@ class Capacity(unittest.TestCase):
         with ExitStack() as stack:
             for _ in range(pilot.VERIFIERS):
                 stack.enter_context(slot(self.claims, "verify", pilot.VERIFIERS, monotonic() + 1))
-            with self.assertRaisesRegex(InvalidSnapshot, "capacity lock timeout"):
-                pilot.shared_check(self.claims, self.root, monotonic() + 0.04, "a" * 40, "atlas", "ut")
+            with patch.object(pilot, "check", side_effect=AssertionError("no free slot")):
+                result = pilot.shared_check(self.claims, self.root, monotonic() + 0.04, "a" * 40, "atlas", "ut")
+            self.assertEqual(result["status"], "BLOCKED")
+            self.assertEqual(result["head"], "a" * 40)
         with slot(self.claims, "verify", pilot.VERIFIERS, monotonic() + 1):
             pass
