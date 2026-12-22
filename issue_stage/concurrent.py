@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import resource
 import subprocess
 import sys
 import tempfile
@@ -211,6 +212,34 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     return report
 
 
+def resource_sample():
+    own = resource.getrusage(resource.RUSAGE_SELF)
+    children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return own, children
+
+
+def cpu_us(before, after):
+    seconds = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
+    return round(seconds * 1_000_000)
+
+
+def measured_dispatch(*args):
+    """One dispatch per fresh Linux CLI process. RSS peaks are lifetime values."""
+    own, children = resource_sample()
+    start = monotonic_ns()
+    report = dispatch(*args)
+    elapsed = monotonic_ns() - start
+    end_own, end_children = resource_sample()
+    report["resources"] = dict(
+        elapsed_ns=elapsed,
+        dispatcher_cpu_us=cpu_us(own, end_own),
+        children_cpu_us=cpu_us(children, end_children),
+        dispatcher_peak_rss_kib=end_own.ru_maxrss,
+        largest_child_peak_rss_kib=end_children.ru_maxrss,
+    )
+    return report
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -220,7 +249,7 @@ if __name__ == "__main__":
     parser.add_argument("--fail-issue", choices=sorted(ISSUES))
     args = parser.parse_args()
     try:
-        report = dispatch(Path("fixtures/m4.json"), Path("fixtures/allowlist.json"),
+        report = measured_dispatch(Path("fixtures/m4.json"), Path("fixtures/allowlist.json"),
                           args.state_dir, args.fail_issue, args.run_id, args.local_remote, args.claims_dir)
     except (InvalidSnapshot, OSError, RecursionError):
         print(json.dumps({"status": "STOP"}))
