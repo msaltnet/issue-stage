@@ -3,6 +3,7 @@
 from collections import Counter
 from contextlib import contextmanager
 import fcntl
+from hashlib import sha256
 import os
 from time import monotonic, sleep
 
@@ -35,6 +36,7 @@ def slot(directory, name, count, deadline):
 class SharedCapacity:
     def __init__(self, directory, snapshot, policy):
         self.directory = directory
+        self.claim_digests = {}
         self.projects, self.issues, self.active = read_snapshot(snapshot, policy)
         self.limits = snapshot["capacity"]
         quotas = {repo: project["capacity"] for repo, project in self.projects.items()}
@@ -82,12 +84,35 @@ class SharedCapacity:
                                  Counter(run["model"] for run in occupied))
             if rejected:
                 return None, rejected[1]
-            guard = acquire(self.directory, issue, binding, refresh)
-            if guard is None:
+            claim = acquire(self.directory, issue, binding, refresh)
+            if claim is None:
                 return None, "CLAIMED_ELSEWHERE"
+            guard, fingerprint = claim
+            self.claim_digests[issue] = fingerprint
             reservations[issue] = dict(issue=issue, branch=item["branch"], paths=item["allowed_paths"],
-                                       model=item["model"], binding=binding)
+                                       model=item["model"], binding=binding, claim_digest=fingerprint)
         return guard, None
+
+    def recover_completed(self, reservations, batch):
+        """Called with both locks held, before admitting any new writer."""
+        recovered = []
+        for issue, entry in batch.entries.items():
+            if issue not in reservations or entry.get("status") not in ("PASS", "FAIL"):
+                continue
+            fingerprint = entry.get("claim_digest")
+            if not fingerprint:  # Older checkpoints cannot prove claim identity.
+                continue
+            owner = reservations[issue]
+            path = self.directory / digest(issue)
+            require(entry.get("issue") == owner.get("issue") == issue
+                    and owner.get("binding") == batch.binding
+                    and owner.get("claim_digest") == fingerprint
+                    and not path.is_symlink() and path.is_file()
+                    and sha256(path.read_bytes()).hexdigest() == fingerprint,
+                    "terminal reservation owner")
+            del reservations[issue]
+            recovered.append(issue)
+        return sorted(recovered)
 
     def release(self, issue, binding):
         with self.ledger() as reservations:

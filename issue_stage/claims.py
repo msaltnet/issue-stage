@@ -1,6 +1,7 @@
 """One-shot Issue claims on a trusted filesystem shared by pilot runners."""
 
 from functools import partial
+from hashlib import sha256
 import os
 import secrets
 
@@ -16,7 +17,7 @@ def namespace(directory):
 
 
 def acquire(directory, issue, binding, refresh):
-    """Return a writer guard only to the process that created this Issue's file."""
+    """Return a guard and claim fingerprint only to the process that created this Issue's file."""
     key = digest(issue)
     # Independent attempts with identical Run IDs must still have distinct owners.
     token = digest([binding, issue, secrets.token_hex(16)]).encode("ascii")
@@ -33,7 +34,7 @@ def acquire(directory, issue, binding, refresh):
         os.fsync(fd)
     finally:
         os.close(fd)
-    return partial(owned, directory / key, token, refresh)
+    return partial(owned, directory / key, token, refresh), sha256(token).hexdigest()
 
 
 def owned(path, token, refresh):

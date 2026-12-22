@@ -159,8 +159,10 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     claims_dir = Path(claim_namespace) if claim_namespace else None
     capacity = SharedCapacity(claims_dir, source, policy) if claims_dir else None
     # Serialize initial policy selection before binding any competing local batch.
-    with capacity.ledger() if capacity else nullcontext():
+    with capacity.ledger() if capacity else nullcontext() as reservations:
         batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote, claim_namespace)
+        if capacity:
+            recovered = capacity.recover_completed(reservations, batch)
     verifier = partial(shared_check, claims_dir) if claims_dir else None
     publisher = partial(publish, state_dir, batch) if local_remote else None
     reused = sorted(batch.entries)
@@ -185,6 +187,8 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
         for job in as_completed(jobs):
             result = job.result()
             if result["status"] != "PUBLISHING":
+                if capacity and result["status"] in ("PASS", "FAIL"):
+                    result["claim_digest"] = capacity.claim_digests[result["issue"]]
                 batch.record(result)
             if capacity:
                 capacity.release(result["issue"], batch.binding)
@@ -207,6 +211,8 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
             decision.update(decision="WAIT", rationale=deferred["rationale"])
     report = dict(status=status, snapshot_digest=digest, decisions=initial["decisions"],
                   runs=runs, three_writer_overlap_ns=overlap)
+    if capacity:
+        report["recovered_reservations"] = recovered
     if batch.durable:
         report.update(run_id=run_id, reused_issues=reused)
     return report
