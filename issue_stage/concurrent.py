@@ -144,6 +144,15 @@ def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local
         os.close(fd)
 
 
+def validate_selection(selected):
+    require(len(selected) <= WRITERS, "writer limit")
+    for item in selected:
+        require(item["issue"] in ISSUES and item["decision"] == "IMPLEMENT"
+                and item["model"] == "example-local" and item["branch"] == "issue/1"
+                and item["base"] == "main" and item["allowed_paths"] == ["catalog"],
+                "fixed synthetic project")
+
+
 def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace, supervised):
     def observe():
         return plan(load_json(snapshot), load_json(allowlist))
@@ -151,12 +160,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     source, policy = load_json(snapshot), load_json(allowlist)
     initial = plan(source, policy)
     selected = initial["run_plans"]
-    require(len(selected) <= WRITERS, "writer limit")
-    for item in selected:
-        require(item["issue"] in ISSUES and item["decision"] == "IMPLEMENT"
-                and item["model"] == "example-local" and item["branch"] == "issue/1"
-                and item["base"] == "main" and item["allowed_paths"] == ["catalog"],
-                "fixed synthetic project")
+    validate_selection(selected)
     digest = initial["snapshot_digest"]
 
     def refresh():
