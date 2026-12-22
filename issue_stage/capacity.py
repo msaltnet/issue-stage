@@ -72,7 +72,7 @@ class SharedCapacity:
         save_state(self.path, fd, {"reservations": reservations,
                                    "checksum": digest([self.binding, reservations])})
 
-    def reserve(self, item, binding, refresh):
+    def reserve(self, item, binding, refresh, batch=None):
         issue = item["issue"]
         repo = issue.split("#")[0]
         with self.ledger() as reservations:
@@ -91,13 +91,32 @@ class SharedCapacity:
             self.claim_digests[issue] = fingerprint
             reservations[issue] = dict(issue=issue, branch=item["branch"], paths=item["allowed_paths"],
                                        model=item["model"], binding=binding, claim_digest=fingerprint)
+            if batch is not None:
+                # Persist local proof before publishing the shared reservation.
+                batch.record(dict(issue=issue, status="RESERVED", checks={}, claim_digest=fingerprint))
+                reservations[issue]["prestart"] = True
         return guard, None
 
-    def recover_completed(self, reservations, batch):
+    def start_writer(self, issue, batch):
+        """Close the recovery window before the writer can be submitted."""
+        with self.ledger() as reservations:
+            owner = reservations.get(issue, {})
+            require(owner.get("prestart") is True and owner.get("binding") == batch.binding
+                    and owner.get("claim_digest") == self.claim_digests[issue],
+                    "missing prestart reservation")
+            batch.record(dict(issue=issue, status="UNKNOWN", checks={}))
+            del owner["prestart"]
+
+    def recover_reservations(self, reservations, batch):
         """Called with both locks held, before admitting any new writer."""
         recovered = []
         for issue, entry in batch.entries.items():
-            if issue not in reservations or entry.get("status") not in ("PASS", "FAIL"):
+            if issue not in reservations:
+                continue
+            if entry.get("status") == "RESERVED":
+                if reservations[issue].get("prestart") is not True:
+                    continue
+            elif entry.get("status") not in ("PASS", "FAIL"):
                 continue
             fingerprint = entry.get("claim_digest")
             if not fingerprint:  # Older checkpoints cannot prove claim identity.
@@ -109,7 +128,7 @@ class SharedCapacity:
                     and owner.get("claim_digest") == fingerprint
                     and not path.is_symlink() and path.is_file()
                     and sha256(path.read_bytes()).hexdigest() == fingerprint,
-                    "terminal reservation owner")
+                    "reservation owner evidence")
             del reservations[issue]
             recovered.append(issue)
         return sorted(recovered)
