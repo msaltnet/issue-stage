@@ -104,10 +104,11 @@ class SharedCapacity:
             require(owner.get("prestart") is True and owner.get("binding") == batch.binding
                     and owner.get("claim_digest") == self.claim_digests[issue],
                     "missing prestart reservation")
-            batch.record(dict(issue=issue, status="UNKNOWN", checks={}))
+            batch.record(dict(issue=issue, status="UNKNOWN", checks={},
+                              claim_digest=self.claim_digests[issue]))
             del owner["prestart"]
 
-    def recover_reservations(self, reservations, batch):
+    def recover_reservations(self, reservations, batch, *, drained=False):
         """Called with both locks held, before admitting any new writer."""
         recovered = []
         for issue, entry in batch.entries.items():
@@ -115,6 +116,11 @@ class SharedCapacity:
                 continue
             if entry.get("status") == "RESERVED":
                 if reservations[issue].get("prestart") is not True:
+                    continue
+            elif entry.get("status") == "UNKNOWN":
+                # Only this supervisor knows which claims its own child inherited.
+                if (not drained or "prestart" in reservations[issue]
+                        or self.claim_digests.get(issue) != entry.get("claim_digest")):
                     continue
             elif entry.get("status") not in ("PASS", "FAIL"):
                 continue
