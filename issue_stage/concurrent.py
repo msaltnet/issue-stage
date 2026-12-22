@@ -162,7 +162,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     with capacity.ledger() if capacity else nullcontext() as reservations:
         batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote, claim_namespace)
         if capacity:
-            recovered = capacity.recover_completed(reservations, batch)
+            recovered = capacity.recover_reservations(reservations, batch)
     verifier = partial(shared_check, claims_dir) if claims_dir else None
     publisher = partial(publish, state_dir, batch) if local_remote else None
     reused = sorted(batch.entries)
@@ -170,7 +170,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     admitted = []
     waiting = {}
     for item in pending:
-        guard, reason = capacity.reserve(item, batch.binding, refresh) if capacity else (refresh, None)
+        guard, reason = capacity.reserve(item, batch.binding, refresh, batch) if capacity else (refresh, None)
         if reason == "CLAIMED_ELSEWHERE":
             batch.record(dict(issue=item["issue"], status=reason, checks={}))
         elif reason:
@@ -182,7 +182,10 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
         jobs = []
         for item, guard in admitted:
             # If the process dies after this claim, the outcome stays UNKNOWN.
-            batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
+            if capacity:
+                capacity.start_writer(item["issue"], batch)
+            else:
+                batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
             jobs.append(writers.submit(execute, item, checks, fail_issue, guard, ready, publisher, verifier))
         for job in as_completed(jobs):
             result = job.result()
