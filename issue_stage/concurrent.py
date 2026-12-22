@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from functools import partial
 import fcntl
 import json
@@ -13,7 +14,8 @@ import tempfile
 from threading import Barrier, BrokenBarrierError
 from time import monotonic, monotonic_ns
 
-from .claims import acquire, namespace
+from .capacity import SharedCapacity, slot
+from .claims import namespace
 from .local_remote import publish, readback
 from .batch_state import BatchState
 from .planner import plan
@@ -62,7 +64,17 @@ def check(workspace, deadline, head, name, gate):
     return dict(head=head, status=status, start_ns=started, end_ns=monotonic_ns())
 
 
-def execute(proposal, pool, fail_issue, refresh, ready, publisher=None):
+def shared_check(directory, workspace, deadline, head, name, gate):
+    started = monotonic_ns()
+    try:
+        with slot(directory, "verify", VERIFIERS, deadline):
+            return check(workspace, deadline, head, name, gate)
+    except (InvalidSnapshot, OSError):
+        # Return evidence so the writer drains every peer before releasing capacity.
+        return dict(head=head, status="BLOCKED", start_ns=started, end_ns=monotonic_ns())
+
+
+def execute(proposal, pool, fail_issue, refresh, ready, publisher=None, verifier=None):
     issue = proposal["issue"]
     name = issue.split("/")[1].split("#")[0]
     result = dict(issue=issue, status="BLOCKED", checks={})
@@ -93,7 +105,7 @@ def execute(proposal, pool, fail_issue, refresh, ready, publisher=None):
             result.update(head=head, writer_end_ns=monotonic_ns())
             require(run("diff", "--name-only", "-z", base, head) == PATCH_PATH.encode() + b"\0",
                     "catalog-only patch")
-            jobs = {gate: pool.submit(check, workspace, deadline, head, name, gate)
+            jobs = {gate: pool.submit(verifier or check, workspace, deadline, head, name, gate)
                     for gate in FANOUT}
             checks = {gate: job.result() for gate, job in jobs.items()}
             result["checks"] = checks
@@ -129,7 +141,8 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     def observe():
         return plan(load_json(snapshot), load_json(allowlist))
 
-    initial = observe()
+    source, policy = load_json(snapshot), load_json(allowlist)
+    initial = plan(source, policy)
     selected = initial["run_plans"]
     require(len(selected) <= WRITERS, "writer limit")
     for item in selected:
@@ -142,16 +155,23 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     def refresh():
         return observe()["snapshot_digest"] == digest
 
-    batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote, claim_namespace)
     claims_dir = Path(claim_namespace) if claim_namespace else None
+    capacity = SharedCapacity(claims_dir, source, policy) if claims_dir else None
+    # Serialize initial policy selection before binding any competing local batch.
+    with capacity.ledger() if capacity else nullcontext():
+        batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote, claim_namespace)
+    verifier = partial(shared_check, claims_dir) if claims_dir else None
     publisher = partial(publish, state_dir, batch) if local_remote else None
     reused = sorted(batch.entries)
     pending = [item for item in selected if item["issue"] not in batch.entries]
     admitted = []
+    waiting = {}
     for item in pending:
-        guard = acquire(claims_dir, item["issue"], batch.binding, refresh) if claims_dir else refresh
-        if guard is None:
-            batch.record(dict(issue=item["issue"], status="CLAIMED_ELSEWHERE", checks={}))
+        guard, reason = capacity.reserve(item, batch.binding, refresh) if capacity else (refresh, None)
+        if reason == "CLAIMED_ELSEWHERE":
+            batch.record(dict(issue=item["issue"], status=reason, checks={}))
+        elif reason:
+            waiting[item["issue"]] = dict(issue=item["issue"], status="WAIT", rationale=reason, checks={})
         else:
             admitted.append((item, guard))
     with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
@@ -160,12 +180,14 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
         for item, guard in admitted:
             # If the process dies after this claim, the outcome stays UNKNOWN.
             batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
-            jobs.append(writers.submit(execute, item, checks, fail_issue, guard, ready, publisher))
+            jobs.append(writers.submit(execute, item, checks, fail_issue, guard, ready, publisher, verifier))
         for job in as_completed(jobs):
             result = job.result()
             if result["status"] != "PUBLISHING":
                 batch.record(result)
-    runs = [batch.entries[item["issue"]] for item in selected]
+            if capacity:
+                capacity.release(result["issue"], batch.binding)
+    runs = [waiting.get(item["issue"]) or batch.entries[item["issue"]] for item in selected]
     if local_remote:
         runs = [readback(state_dir, batch.binding, item, run)
                 if run["status"] == "PUBLISHING" else run
@@ -178,6 +200,10 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     status = "PASS" if overlap > 0 and all(run["status"] == "PASS" for run in runs) else "HOLD"
     if not refresh() or (claims_dir and any(not guard() for _, guard in admitted)):
         status = "STALE"
+    for decision in initial["decisions"]:
+        deferred = waiting.get(decision["issue"])
+        if deferred:
+            decision.update(decision="WAIT", rationale=deferred["rationale"])
     report = dict(status=status, snapshot_digest=digest, decisions=initial["decisions"],
                   runs=runs, three_writer_overlap_ns=overlap)
     if batch.durable:
