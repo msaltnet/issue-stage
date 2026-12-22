@@ -15,6 +15,7 @@ import tempfile
 from threading import Barrier, BrokenBarrierError
 from time import monotonic, monotonic_ns
 
+from . import supervision
 from .capacity import SharedCapacity, slot
 from .claims import namespace
 from .local_remote import publish, readback
@@ -124,7 +125,11 @@ def execute(proposal, pool, fail_issue, refresh, ready, publisher=None, verifier
     return result
 
 
-def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local_remote=False, claims_dir=None):
+def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local_remote=False, claims_dir=None,
+             *, supervised=False):
+    if supervised:
+        require(claims_dir is not None and run_id is not None and not local_remote, "supervised mode")
+        supervision.prepare()
     claim_namespace = namespace(claims_dir)
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(state_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -133,12 +138,12 @@ def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "BUSY", "runs": []}
-        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace)
+        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace, supervised)
     finally:
         os.close(fd)
 
 
-def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace):
+def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace, supervised):
     def observe():
         return plan(load_json(snapshot), load_json(allowlist))
 
@@ -177,24 +182,23 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
             waiting[item["issue"]] = dict(issue=item["issue"], status="WAIT", rationale=reason, checks={})
         else:
             admitted.append((item, guard))
-    with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
-        ready = Barrier(len(admitted) or 1)
-        jobs = []
-        for item, guard in admitted:
-            # If the process dies after this claim, the outcome stays UNKNOWN.
-            if capacity:
-                capacity.start_writer(item["issue"], batch)
-            else:
-                batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
-            jobs.append(writers.submit(execute, item, checks, fail_issue, guard, ready, publisher, verifier))
-        for job in as_completed(jobs):
-            result = job.result()
-            if result["status"] != "PUBLISHING":
-                if capacity and result["status"] in ("PASS", "FAIL"):
-                    result["claim_digest"] = capacity.claim_digests[result["issue"]]
-                batch.record(result)
-            if capacity:
-                capacity.release(result["issue"], batch.binding)
+    interrupted = False
+    work = partial(run_writers, admitted, capacity, batch, fail_issue, publisher, verifier, supervised)
+    if supervised and admitted:
+        exit_code = supervision.supervise(work)
+        require(exit_code != 2 and refresh(), "supervised execution")
+        interrupted = exit_code != 0
+        # The worker updated the durable checkpoints in its own address space.
+        with capacity.ledger() as reservations:
+            batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote, claim_namespace)
+            if interrupted:
+                recovered.extend(capacity.recover_reservations(reservations, batch, drained=True))
+        if not interrupted:
+            for item, guard in admitted:
+                require(guard(), "supervised owner")
+                capacity.release(item["issue"], batch.binding)
+    else:
+        work()
     runs = [waiting.get(item["issue"]) or batch.entries[item["issue"]] for item in selected]
     if local_remote:
         runs = [readback(state_dir, batch.binding, item, run)
@@ -202,7 +206,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
                 for item, run in zip(selected, runs)]
     overlap = 0
     # Never compare monotonic clocks from different dispatcher processes.
-    if not reused and len(runs) == WRITERS and all("writer_end_ns" in run for run in runs):
+    if not interrupted and not reused and len(runs) == WRITERS and all("writer_end_ns" in run for run in runs):
         overlap = max(0, min(run["writer_end_ns"] for run in runs)
                       - max(run["writer_start_ns"] for run in runs))
     status = "PASS" if overlap > 0 and all(run["status"] == "PASS" for run in runs) else "HOLD"
@@ -221,6 +225,27 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     return report
 
 
+def run_writers(admitted, capacity, batch, fail_issue, publisher, verifier, supervised):
+    with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
+        ready = Barrier(len(admitted) or 1)
+        jobs = []
+        for item, guard in admitted:
+            # If the process dies after this claim, the outcome stays UNKNOWN.
+            if capacity:
+                capacity.start_writer(item["issue"], batch)
+            else:
+                batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
+            jobs.append(writers.submit(execute, item, checks, fail_issue, guard, ready, publisher, verifier))
+        for job in as_completed(jobs):
+            result = job.result()
+            if result["status"] != "PUBLISHING":
+                if capacity and result["status"] in ("PASS", "FAIL"):
+                    result["claim_digest"] = capacity.claim_digests[result["issue"]]
+                batch.record(result)
+            if capacity and not supervised:
+                capacity.release(result["issue"], batch.binding)
+
+
 def resource_sample():
     own = resource.getrusage(resource.RUSAGE_SELF)
     children = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -232,11 +257,11 @@ def cpu_us(before, after):
     return round(seconds * 1_000_000)
 
 
-def measured_dispatch(*args):
+def measured_dispatch(*args, **kwargs):
     """One dispatch per fresh Linux CLI process. RSS peaks are lifetime values."""
     own, children = resource_sample()
     start = monotonic_ns()
-    report = dispatch(*args)
+    report = dispatch(*args, **kwargs)
     elapsed = monotonic_ns() - start
     end_own, end_children = resource_sample()
     report["resources"] = dict(
@@ -255,11 +280,13 @@ if __name__ == "__main__":
     parser.add_argument("--run-id", help="persist one batch in the state directory")
     parser.add_argument("--local-remote", action="store_true", help="publish to local bare Git repositories")
     parser.add_argument("--claims-dir", type=Path, help="existing shared directory for one-shot Issue claims")
+    parser.add_argument("--supervised", action="store_true", help="drain local descendants before recovery")
     parser.add_argument("--fail-issue", choices=sorted(ISSUES))
     args = parser.parse_args()
     try:
         report = measured_dispatch(Path("fixtures/m4.json"), Path("fixtures/allowlist.json"),
-                          args.state_dir, args.fail_issue, args.run_id, args.local_remote, args.claims_dir)
+                          args.state_dir, args.fail_issue, args.run_id, args.local_remote, args.claims_dir,
+                          supervised=args.supervised)
     except (InvalidSnapshot, OSError, RecursionError):
         print(json.dumps({"status": "STOP"}))
         sys.exit(2)
