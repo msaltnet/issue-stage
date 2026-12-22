@@ -8,13 +8,14 @@ from .snapshot import load_json, mapping, require, string
 
 
 class BatchState:
-    def __init__(self, directory, fd, run_id, initial, fail_issue, local_remote=False):
+    def __init__(self, directory, fd, run_id, initial, fail_issue, local_remote=False, claim_namespace=None):
         self.path = directory / "batch.json"
         self.fd = fd
         self.durable = run_id is not None
         self.entries = {}
         self.lock = Lock()
         require(not local_remote or self.durable, "local remote requires batch ID")
+        require(claim_namespace is None or self.durable, "shared claims require batch ID")
         marker = directory / "batch-required"
         require(not marker.is_symlink() and not self.path.is_symlink(), "batch state paths")
         if marker.exists() or self.path.exists():
@@ -24,6 +25,8 @@ class BatchState:
 
         string(run_id, "batch ID", re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}"))
         self.binding = digest([2 if local_remote else 1, run_id, initial, fail_issue])
+        if claim_namespace is not None:
+            self.binding = digest([self.binding, claim_namespace])
         if not marker.exists():
             save_state(marker, fd, {"binding": self.binding})
             self.save()

@@ -13,6 +13,7 @@ import tempfile
 from threading import Barrier, BrokenBarrierError
 from time import monotonic, monotonic_ns
 
+from .claims import acquire, namespace
 from .local_remote import publish, readback
 from .batch_state import BatchState
 from .planner import plan
@@ -110,7 +111,8 @@ def execute(proposal, pool, fail_issue, refresh, ready, publisher=None):
     return result
 
 
-def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local_remote=False):
+def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local_remote=False, claims_dir=None):
+    claim_namespace = namespace(claims_dir)
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(state_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -118,12 +120,12 @@ def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "BUSY", "runs": []}
-        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote)
+        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace)
     finally:
         os.close(fd)
 
 
-def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote):
+def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace):
     def observe():
         return plan(load_json(snapshot), load_json(allowlist))
 
@@ -140,17 +142,25 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     def refresh():
         return observe()["snapshot_digest"] == digest
 
-    batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote)
+    batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote, claim_namespace)
+    claims_dir = Path(claim_namespace) if claim_namespace else None
     publisher = partial(publish, state_dir, batch) if local_remote else None
     reused = sorted(batch.entries)
     pending = [item for item in selected if item["issue"] not in batch.entries]
+    admitted = []
+    for item in pending:
+        guard = acquire(claims_dir, item["issue"], batch.binding, refresh) if claims_dir else refresh
+        if guard is None:
+            batch.record(dict(issue=item["issue"], status="CLAIMED_ELSEWHERE", checks={}))
+        else:
+            admitted.append((item, guard))
     with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
-        ready = Barrier(len(pending) or 1)
+        ready = Barrier(len(admitted) or 1)
         jobs = []
-        for item in pending:
+        for item, guard in admitted:
             # If the process dies after this claim, the outcome stays UNKNOWN.
             batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
-            jobs.append(writers.submit(execute, item, checks, fail_issue, refresh, ready, publisher))
+            jobs.append(writers.submit(execute, item, checks, fail_issue, guard, ready, publisher))
         for job in as_completed(jobs):
             result = job.result()
             if result["status"] != "PUBLISHING":
@@ -166,7 +176,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
         overlap = max(0, min(run["writer_end_ns"] for run in runs)
                       - max(run["writer_start_ns"] for run in runs))
     status = "PASS" if overlap > 0 and all(run["status"] == "PASS" for run in runs) else "HOLD"
-    if not refresh():
+    if not refresh() or (claims_dir and any(not guard() for _, guard in admitted)):
         status = "STALE"
     report = dict(status=status, snapshot_digest=digest, decisions=initial["decisions"],
                   runs=runs, three_writer_overlap_ns=overlap)
@@ -180,11 +190,12 @@ if __name__ == "__main__":
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--run-id", help="persist one batch in the state directory")
     parser.add_argument("--local-remote", action="store_true", help="publish to local bare Git repositories")
+    parser.add_argument("--claims-dir", type=Path, help="existing shared directory for one-shot Issue claims")
     parser.add_argument("--fail-issue", choices=sorted(ISSUES))
     args = parser.parse_args()
     try:
         report = dispatch(Path("fixtures/m4.json"), Path("fixtures/allowlist.json"),
-                          args.state_dir, args.fail_issue, args.run_id, args.local_remote)
+                          args.state_dir, args.fail_issue, args.run_id, args.local_remote, args.claims_dir)
     except (InvalidSnapshot, OSError, RecursionError):
         print(json.dumps({"status": "STOP"}))
         sys.exit(2)
