@@ -23,6 +23,10 @@ from issue_stage import concurrent as pilot
 
 original = pilot.SharedCapacity.start_writer
 def interrupt(self, *args):
+    if sys.argv[4] == "between":
+        self.save = lambda *args: os._exit(73)
+        original(self, *args)
+        raise AssertionError("ledger update missing")
     if sys.argv[4] == "after":
         original(self, *args)
     os._exit(73)
@@ -75,6 +79,14 @@ class PrestartRelease(unittest.TestCase):
         data["projects"]["example/beacon"]["issues"][0]["priority"] = 100
         self.snapshot.write_text(json.dumps(data))
         self.assertEqual(self.dispatch("waiter")["runs"][0]["status"], "PASS")
+
+    def test_crash_between_unknown_and_ledger_save_stays_charged(self):
+        self.crash("between")
+        self.assertIs(self.reservations()[ISSUE]["prestart"], True)
+        report = self.dispatch()
+        self.assertEqual(report["runs"][0]["status"], "UNKNOWN")
+        self.assertEqual(report["recovered_reservations"], [])
+        self.assertIn(ISSUE, self.reservations())
 
     def test_start_boundary_blocks_recovery(self):
         self.crash("after")
