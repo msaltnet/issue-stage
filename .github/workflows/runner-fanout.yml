@@ -50,6 +50,11 @@ jobs:
           BEACON: ${{ needs.project.outputs.beacon }}
           CANOPY: ${{ needs.project.outputs.canopy }}
         run: |
+          echo "[실행 근거]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT)" >> "$GITHUB_STEP_SUMMARY"
           test "$PROJECT_RESULT" = success
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          python3 -m issue_stage.runner_fanout verify >> "$GITHUB_STEP_SUMMARY"
+          python3 -m issue_stage.runner_fanout verify | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Report missing evidence
+        if: failure()
+        run: echo 'HOLD — 세 프로젝트의 동일 실행 근거를 확인하지 못했습니다.' >> "$GITHUB_STEP_SUMMARY"

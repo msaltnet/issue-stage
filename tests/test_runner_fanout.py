@@ -21,6 +21,13 @@ class RunnerFanout(unittest.TestCase):
             self.assertEqual(record["retry"]["status"], "PASS")
         self.assertEqual(len(self.outputs) * pilot.CHECKS_PER_JOB, 6)
 
+    def test_summary_only_after_verification(self):
+        output = pilot.summary(self.outputs, self.identity)
+        self.assertIn("example/beacon#1 | FAIL | PASS / PASS / PASS", output)
+        self.assertEqual(output.count("| REVIEW |"), 3)
+        with self.assertRaises(InvalidSnapshot):
+            pilot.summary({}, self.identity)
+
     def test_missing_duplicate_or_wrong_execution_rejected(self):
         for change in ("missing", "duplicate", "sha", "run_id", "attempt"):
             with self.subTest(change=change), self.assertRaises(InvalidSnapshot):

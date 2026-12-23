@@ -76,6 +76,22 @@ def verify(outputs, run):
     require(outputs == {name: expected(name, run, digest) for name in PROJECTS}, "runner proofs")
 
 
+def summary(outputs, run):
+    verify(outputs, run)
+    lines = ["## Issue Stage · 가상 프로젝트 아침 보고",
+             f"PR HEAD `{run['sha']}` · 실행 {run['run_id']} · 시도 {run['attempt']}", "",
+             "| Issue | 첫 UT | 재시도 UT / E2E / Docs | 재시도 후보 SHA | 다음 단계 |",
+             "| --- | --- | --- | --- | --- |"]
+    for project in PROJECTS:
+        proof = outputs[project]
+        first = proof["failure"]["checks"]["ut"]["status"]
+        retry = proof["retry"]
+        gates = " / ".join(retry["checks"][gate]["status"] for gate in FANOUT)
+        lines.append(f"| {proof['issue']} | {first} | {gates} | `{retry['head']}` | REVIEW |")
+    lines.extend(["", "독립 리뷰와 실제 프로젝트 승인 근거가 없어 승인 대기 목록은 비어 있습니다."])
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", choices=(*PROJECTS, "verify"))
@@ -83,8 +99,9 @@ if __name__ == "__main__":
     try:
         run = identity(os.getenv("HEAD_SHA"), os.getenv("GITHUB_RUN_ID"), os.getenv("GITHUB_RUN_ATTEMPT"))
         if job == "verify":
-            verify({name: json.loads(os.getenv(name.upper(), ""), object_pairs_hook=json_object) for name in PROJECTS}, run)
-            print("Three synthetic projects confirmed on", run["sha"])
+            outputs = {name: json.loads(os.getenv(name.upper(), ""), object_pairs_hook=json_object)
+                       for name in PROJECTS}
+            print(summary(outputs, run))
         else:
             print(json.dumps(worker(job, run), separators=(",", ":")))
     except (ValueError, OSError, RecursionError):
