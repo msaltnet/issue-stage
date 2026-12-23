@@ -12,6 +12,19 @@ from ..recovery import encode
 from ..snapshot import json_object, require
 
 LIMIT = 16 * 1024 * 1024
+WORKER_LABEL = "io.issue-stage.worker=ghes"
+
+
+def docker_env():
+    return {"PATH": os.defpath, "DOCKER_HOST": os.getenv("DOCKER_HOST", "unix:///var/run/docker.sock")}
+
+
+def idle():
+    # A dedicated daemon is required. Never remove an unknown surviving job.
+    rows = subprocess.check_output(["docker", "ps", "-aq", "--filter", "label=" + WORKER_LABEL],
+                                   env=docker_env(), timeout=15, stderr=subprocess.DEVNULL)
+    return not rows.strip()
+
 # Executed as an unprivileged user in an empty tmpfs, never on the poller.
 BOOT = """
 import base64, json, pathlib, subprocess, sys
@@ -38,14 +51,14 @@ if allowed:
 def isolated(project, files, command, allowed, timeout, enabled=lambda: True):
     name = "issue-stage-" + secrets.token_hex(12)
     network = project["network"] if allowed else "none"
-    args = ["docker", "run", "--rm", "--pull=never", "--name", name, "-i",
+    args = ["docker", "run", "--rm", "--pull=never", "--name", name, "--label", WORKER_LABEL, "-i",
             "--read-only", "--user", "65534:65534", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", "--pids-limit=128", "--memory=1g", "--cpus=1",
             "--network", network, "--tmpfs", "/tmp:rw,size=256m,mode=1777",
             "--tmpfs", "/work:rw,size=256m,mode=1777", "-w", "/work", "-e", "HOME=/tmp",
             "-e", "OPENCODE_DISABLE_AUTOUPDATE=true", "--entrypoint", "python3",
             project["image"], "-I", "-c", BOOT]
-    env = {"PATH": os.defpath, "DOCKER_HOST": os.getenv("DOCKER_HOST", "unix:///var/run/docker.sock")}
+    env = docker_env()
     deadline = monotonic() + timeout
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as source:
         source.write(encode([files, command, allowed, timeout]))
@@ -97,6 +110,8 @@ class Workspace:
             env.update(GIT_ASKPASS=str(self.ask), PAT=self.token)
             if self.config["github"].get("ca_bundle"):
                 env["GIT_SSL_CAINFO"] = self.config["github"]["ca_bundle"]
+        if args[0] == "push":
+            require(self.enabled(), "push paused")
         return subprocess.check_output(["git", "-c", "core.hooksPath=/dev/null", "-c",
                                         "http.followRedirects=false", *args], cwd=self.root, env=env,
                                        stderr=subprocess.DEVNULL, timeout=self.timeout)

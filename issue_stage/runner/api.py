@@ -34,6 +34,7 @@ class Client:
         self.cache = {}
         self.until = 0
         self.lock = threading.Lock()
+        self.enabled = lambda: False
 
     def __call__(self, path, payload=None):
         with self.lock:
@@ -46,6 +47,8 @@ class Client:
                 headers["If-None-Match"] = cached[0]
             endpoint = "user" if path == "/user" else "repos/" + path
             request = Request(self.url + endpoint, None if payload is None else encode(payload), headers)
+            if payload is not None:
+                require(self.enabled(), "write paused")
             try:
                 response = self.opener.open(request, timeout=15)
             except HTTPError as error:

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from .api import Backoff, Client, pages, revision
 from .config import load
 from .engine import Task
+from .workspace import idle
 from ..recovery import digest, save_state
 from ..snapshot import load_json, require
 
@@ -122,9 +123,15 @@ def run(args):
         def enabled():
             return running() and in_window(config, datetime.now(timezone.utc))
 
+        api.enabled = enabled
         delay = config["runner"]["interval_seconds"]
         while running():
-            rows = poll(config, api, state, enabled) if enabled() else [dict(status="OUTSIDE_WINDOW", results=[])]
+            if not enabled():
+                rows = [dict(status="OUTSIDE_WINDOW", results=[])]
+            elif config["runner"]["publish"] and not idle():
+                rows = [dict(status="HOLD", error="worker_still_present", results=[])]
+            else:
+                rows = poll(config, api, state, enabled)
             report = dict(timestamp=int(time()), publish=config["runner"]["publish"], projects=rows)
             save_state(status, fd, report)
             print(json.dumps(report), flush=True)

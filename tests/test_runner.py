@@ -257,3 +257,31 @@ class Runner(unittest.TestCase):
         self.cfg["schedule"] = dict(timezone="Asia/Seoul", start="22:00", end="07:00")
         for hour, expected in ((12, False), (13, True), (18, True), (22, False)):
             self.assertEqual(in_window(self.cfg, datetime(2026, 12, 1, hour, tzinfo=timezone.utc)), expected)
+
+    def test_stop_while_api_lock_is_contended(self):
+        with patch.dict(os.environ, GHES_TOKEN="fake"):
+            client = api.Client(self.cfg["github"])
+        client.opener.open = Mock()
+        client.enabled = lambda: not client.lock.locked()
+        with self.assertRaises(InvalidSnapshot):
+            client("example/atlas/pulls", dict(draft=True))
+        client.opener.open.assert_not_called()
+
+    def test_restart_holds_other_issues_until_workers_gone(self):
+        from argparse import Namespace
+        from issue_stage.runner.__main__ import run
+        path = self.root / "config.json"
+        path.write_text(json.dumps(self.cfg))
+        args = Namespace(action="once", state_dir=self.root / "state", config=path)
+        with patch.dict(os.environ, GHES_TOKEN="fake"), patch("signal.signal"), \
+             patch.object(workspace.subprocess, "check_output", return_value=b"old-job\n") as ps, \
+             patch("issue_stage.runner.__main__.poll", side_effect=AssertionError("new admission")):
+            self.assertEqual(run(args), 1)
+            self.assertIn("label=" + workspace.WORKER_LABEL, ps.call_args.args[0])
+
+    def test_stop_before_push(self):
+        work = workspace.Workspace(self.cfg, self.project, self.root / "repo", "fake", lambda: False)
+        with patch.object(workspace.subprocess, "check_output") as git:
+            with self.assertRaises(InvalidSnapshot):
+                work.push("issue-stage/7", None)
+            git.assert_not_called()
