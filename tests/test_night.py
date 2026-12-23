@@ -88,3 +88,29 @@ class Night(unittest.TestCase):
         report = night.scheduled(self.root / "state", Path("fixtures/night.json"),
                                  self.metrics, lambda: self.now, sleep=self.fail)
         self.assertEqual(report["reason"], "emergency_stop")
+
+    def test_emergency_precedes_stale_metrics(self):
+        self.write(emergency_stop=True, observed="2026-12-16T11:00:00Z")
+        report = night.scheduled(self.root / "state", Path("fixtures/night.json"),
+                                 self.metrics, lambda: self.now, sleep=self.fail)
+        self.assertEqual(report["reason"], "emergency_stop")
+
+    def test_stop_after_commit_prevents_fanout(self):
+        original = concurrent.git
+
+        def stop_after_commit(workspace, deadline, *args):
+            result = original(workspace, deadline, *args)
+            if args == ("commit", "-m", "Extend synthetic catalog"):
+                self.write(emergency_stop=True)
+            return result
+
+        with patch.object(concurrent, "git", stop_after_commit), \
+             patch.object(concurrent, "check", side_effect=AssertionError("unexpected check")):
+            self.assertEqual(self.run_once()["status"], "STALE")
+
+    def test_stop_while_waiting_for_slot(self):
+        from time import monotonic
+        with patch.object(concurrent, "check", side_effect=AssertionError("unexpected check")):
+            result = concurrent.shared_check(self.root, self.root, monotonic() + 1, "a" * 40,
+                                             "atlas", "ut", admit=lambda: False)
+        self.assertEqual(result["status"], "BLOCKED")

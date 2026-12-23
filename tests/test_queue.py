@@ -13,7 +13,7 @@ class Queue(unittest.TestCase):
                        base=dict(sha="b" * 40, ref="main", repo=repo))
         self.runs = [dict(path=f".github/workflows/{name}.yml", event="pull_request",
                           head_sha="a" * 40, head_branch="example", head_repository=repo,
-                          pull_requests=[dict(number=22)], id=i, run_attempt=1,
+                          pull_requests=[dict(number=22, base=dict(sha="b" * 40), head=dict(sha="a" * 40))], id=i, run_attempt=1,
                           status="completed", conclusion="success")
                      for i, name in enumerate(queue.WORKFLOWS, 1)]
 
@@ -46,4 +46,8 @@ class Queue(unittest.TestCase):
         self.runs.append(self.runs[0])
         self.assertEqual(queue.readback(self.get)["pulls"][0]["decision"], "HOLD")
         self.runs = self.runs[1:-1]
+        self.assertEqual(queue.readback(self.get)["pulls"][0]["decision"], "HOLD")
+
+    def test_moved_base_holds(self):
+        self.pr["base"]["sha"] = "c" * 40
         self.assertEqual(queue.readback(self.get)["pulls"][0]["decision"], "HOLD")

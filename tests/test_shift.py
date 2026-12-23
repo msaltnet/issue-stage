@@ -79,3 +79,12 @@ class Shift(unittest.TestCase):
         (self.state / "claims" / digest("example/atlas#1")).write_text("changed")
         with self.assertRaises(InvalidSnapshot):
             self.queue()
+
+    def test_review_policy_cannot_expand_issue_budget(self):
+        self.supply()
+        for name in ("snapshot.json", "readback.json"):
+            path = self.directory / name
+            record = load_json(path)
+            record["attempts"] = 3
+            path.write_text(json.dumps(record))
+        self.assertFalse(self.queue())

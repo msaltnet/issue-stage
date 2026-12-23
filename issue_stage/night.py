@@ -28,14 +28,14 @@ def pause_reason(policy, metrics, clock):
     if not start <= clock() < end:
         return "outside_window"
     load = mapping(load_json(metrics), "load")
+    if load.get("emergency_stop") is not False:
+        return "emergency_stop"
     observed = timestamp(load.get("observed"), "observed")
     now = clock()
     if not start <= now < end:
         return "outside_window"
     if not 0 <= (now - observed).total_seconds() <= policy["max_age_seconds"]:
         return "stale_load"
-    if load.get("emergency_stop") is not False:
-        return "emergency_stop"
     if load.get("priority_busy") is not False:
         return "priority_busy"
     # Headroom for the whole batch, excluding its own current reservations.

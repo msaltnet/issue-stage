@@ -14,10 +14,10 @@ from .concurrent import validate_selection
 from .planner import plan
 from .quality import FANOUT, evaluate
 from .recovery import digest
-from .snapshot import SHA, load_json, require, string
+from .snapshot import SHA, integer, load_json, require, string
 
 
-def decision(reviews, project, item, head, binding, criteria):
+def decision(reviews, project, item, head, binding, contract):
     if reviews is None or not (reviews / project).exists():
         return dict(decision="REVIEW", reason="independent_evidence_missing")
     directory = reviews / project
@@ -29,8 +29,11 @@ def decision(reviews, project, item, head, binding, criteria):
                 and candidate["revision"] == item["approved_revision"]
                 and candidate["baseline"] == item["expected_base_sha"]
                 and candidate["head"] == head, "candidate binding")
-        require(all(policy["acceptance"].get(ac["id"]) == ac["check"] for ac in criteria),
+        require(all(policy["acceptance"].get(ac["id"]) == ac["check"] for ac in contract["acceptance"]),
                 "required acceptance")
+        policy["attempts"] = min(integer(policy["attempts"], "attempts", 1),
+                                 contract["budget"]["max_attempts"] - item["attempt"] + 1)
+        policy["seconds"] = min(integer(policy["seconds"], "seconds", 1), item["max_minutes"] * 60)
         result = evaluate(policy, snapshot, lambda: load_json(directory / "readback.json"))
         return {key: result[key] for key in ("decision", "reason", "candidate", "acceptance", "evidence")}
     except (KeyError, TypeError, AttributeError, ValueError, OSError, RecursionError):
@@ -72,7 +75,7 @@ def brief(state, policy_path, reviews=None):
                     c["head"] == head and c["status"] == "PASS" for c in checks.values()), "gate binding")
                 contract = next(i["current"] for i in source["projects"][repo]["issues"] if i["id"] == issue)
                 row["evidence_run"] = digest([batch.binding, entry["claim_digest"]])
-                row.update(decision(reviews, project, item, head, row["evidence_run"], contract["acceptance"]))
+                row.update(decision(reviews, project, item, head, row["evidence_run"], contract))
             rows.append(row)
         return dict(scope="synthetic", run=batch.binding, projects=rows,
                     approval_queue=[row["candidate"] for row in rows if row["decision"] == "NEEDS_REVIEW"])

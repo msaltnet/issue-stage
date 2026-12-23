@@ -35,7 +35,9 @@ def inventory(get):
             if (run["event"] != "pull_request" or run["head_sha"] != head
                     or run["head_branch"] != pr["head"]["ref"]
                     or run["head_repository"]["full_name"] != REPO
-                    or [item["number"] for item in run["pull_requests"]] != [number]):
+                    or [item["number"] for item in run["pull_requests"]] != [number]
+                    or run["pull_requests"][0]["base"]["sha"] != row["base"]
+                    or run["pull_requests"][0]["head"]["sha"] != head):
                 row["checks"][workflow] = dict(status="STALE")
                 continue
             run_id = integer(run["id"], "run", 1)

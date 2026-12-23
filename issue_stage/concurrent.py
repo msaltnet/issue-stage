@@ -43,11 +43,12 @@ def seed(workspace, name, deadline):
     return run("rev-parse", "HEAD").decode().strip()
 
 
-def check(workspace, deadline, head, name, gate, *, pass_fds=()):
+def check(workspace, deadline, head, name, gate, *, pass_fds=(), admit=None):
     show = partial(git_show, workspace, deadline, pass_fds=pass_fds)
     started = monotonic_ns()
     try:
         raw = show(f"{head}:{PATCH_PATH}")
+        require(admit is None or admit(), "verification paused")
         if gate == "ut":
             passed = json.loads(raw) == {"items": [name, "sample"], "count": 2}
         elif gate == "e2e":
@@ -66,12 +67,13 @@ def check(workspace, deadline, head, name, gate, *, pass_fds=()):
     return dict(head=head, status=status, start_ns=started, end_ns=monotonic_ns())
 
 
-def shared_check(directory, workspace, deadline, head, name, gate):
+def shared_check(directory, workspace, deadline, head, name, gate, *, admit=None):
     started = monotonic_ns()
     try:
         with slot(directory, "verify", VERIFIERS, deadline) as fd:
             require(fd > 2, "verifier descriptor overlaps standard streams")
-            return check(workspace, deadline, head, name, gate, pass_fds=(fd,))
+            require(admit is None or admit(), "verification paused")
+            return check(workspace, deadline, head, name, gate, pass_fds=(fd,), admit=admit)
     except (InvalidSnapshot, OSError):
         # Return evidence so the writer drains every peer before releasing capacity.
         return dict(head=head, status="BLOCKED", start_ns=started, end_ns=monotonic_ns())
@@ -108,6 +110,8 @@ def execute(proposal, pool, fail_issue, refresh, ready, publisher=None, verifier
             result.update(head=head, writer_end_ns=monotonic_ns())
             require(run("diff", "--name-only", "-z", base, head) == PATCH_PATH.encode() + b"\0",
                     "catalog-only patch")
+            if not refresh():
+                return dict(result, status="STALE")
             jobs = {gate: pool.submit(verifier or check, workspace, deadline, head, name, gate)
                     for gate in FANOUT}
             checks = {gate: job.result() for gate, job in jobs.items()}
@@ -128,6 +132,8 @@ def execute(proposal, pool, fail_issue, refresh, ready, publisher=None, verifier
 
 def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local_remote=False, claims_dir=None,
              *, supervised=False, admit=None):
+    require(admit is None or (claims_dir is not None and not supervised and not local_remote),
+            "local admission mode")
     if supervised:
         require(claims_dir is not None and run_id is not None and not local_remote, "supervised mode")
         supervision.prepare()
@@ -173,7 +179,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
         batch = BatchState(state_dir, fd, run_id, initial, fail_issue, local_remote, claim_namespace)
         if capacity:
             recovered = capacity.recover_reservations(reservations, batch)
-    verifier = partial(shared_check, claims_dir) if claims_dir else None
+    verifier = partial(shared_check, claims_dir, admit=admit) if claims_dir else None
     publisher = partial(publish, state_dir, batch) if local_remote else None
     reused = sorted(batch.entries)
     pending = [item for item in selected if item["issue"] not in batch.entries]
@@ -249,6 +255,10 @@ def run_writers(admitted, capacity, batch, fail_issue, publisher, verifier, supe
                 capacity.start_writer(item["issue"], batch)
             else:
                 batch.record(dict(issue=item["issue"], status="UNKNOWN", checks={}))
+            if admit is not None and not admit():
+                batch.record(dict(issue=item["issue"], status="BLOCKED", checks={}))
+                capacity.release(item["issue"], batch.binding)
+                continue
             jobs.append(writers.submit(execute, item, checks, fail_issue, guard, ready, publisher, verifier))
         for job in as_completed(jobs):
             result = job.result()
