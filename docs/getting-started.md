@@ -62,9 +62,23 @@ python3 -m issue_stage.runner status --state-dir .runner-state
 ```
 
 1. `projects[].repo`에서 대상 저장소를 찾습니다. `results[]`의 `OBSERVED`는 라벨로 찾은 후보입니다. Issue 번호와 제목·본문을 직접 확인합니다.
-2. 운영자가 승인한 경우에만 해당 프로젝트의 `approvals`에 번호를 문자열 키로 추가합니다. `results[].revision`을 `revision`에, `projects[].base`를 `base_sha`에 기록합니다. 이 예제에서는 `files`에 `src/item.py`만 넣고 `acceptance`에 AC-1을 명시합니다.
+2. 운영자가 승인한 경우에만 해당 프로젝트의 `approvals`에 번호를 문자열 키로 추가합니다. `results[].revision`을 `revision`에, `projects[].base`를 `base_sha`에 기록합니다. 이 예제에서는 `files`에 `src/item.py`만 넣고 `acceptance`에 AC-1을 명시합니다. 필수 항목인 `max_attempts`에는 승인한 최대 시도 횟수(1~10)를 입력합니다.
 3. 같은 명령으로 다시 조회해 `DRY_RUN`을 확인합니다. 이 단계는 승인 입력과 원격 상태를 대조합니다. 모델이나 검사 명령을 실행하지 않습니다.
 4. 전용 Docker 환경과 모델 접근 정책, 검사 명령, 리뷰어를 확인한 뒤에만 게시 모드를 켭니다. 설정을 바꾸기 전 실행 중인 러너를 먼저 중지합니다.
+
+예를 들어 Issue 7번에 두 번의 시도를 승인했다면 해당 프로젝트의 `"approvals": {}`에서 빈 객체를 아래 객체로 교체합니다. 두 해시는 형식 예시이므로 반드시 직접 확인한 값으로 바꾸세요.
+
+```json
+{
+  "7": {
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "files": ["src/item.py"],
+    "acceptance": "AC-1: 빈 목록이면 0, 항목 두 개면 2를 반환합니다.",
+    "max_attempts": 2
+  }
+}
+```
 
 ### 운영자 — 실행하고 상태 확인하기
 
