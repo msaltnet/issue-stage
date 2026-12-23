@@ -1,0 +1,7 @@
+{
+  "start": "2026-12-16T13:00:00Z",
+  "end": "2026-12-16T22:00:00Z",
+  "reserve_ci": 1,
+  "reserve_model": 1,
+  "max_age_seconds": 60
+}

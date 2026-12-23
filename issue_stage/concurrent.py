@@ -127,7 +127,7 @@ def execute(proposal, pool, fail_issue, refresh, ready, publisher=None, verifier
 
 
 def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local_remote=False, claims_dir=None,
-             *, supervised=False):
+             *, supervised=False, admit=None):
     if supervised:
         require(claims_dir is not None and run_id is not None and not local_remote, "supervised mode")
         supervision.prepare()
@@ -139,7 +139,7 @@ def dispatch(snapshot, allowlist, state_dir, fail_issue=None, run_id=None, local
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "BUSY", "runs": []}
-        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace, supervised)
+        return run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace, supervised, admit)
     finally:
         os.close(fd)
 
@@ -153,7 +153,7 @@ def validate_selection(selected):
                 "fixed synthetic project")
 
 
-def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace, supervised):
+def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remote, claim_namespace, supervised, admit):
     def observe():
         return plan(load_json(snapshot), load_json(allowlist))
 
@@ -164,7 +164,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     digest = initial["snapshot_digest"]
 
     def refresh():
-        return observe()["snapshot_digest"] == digest
+        return (admit is None or admit()) and observe()["snapshot_digest"] == digest
 
     claims_dir = Path(claim_namespace) if claim_namespace else None
     capacity = SharedCapacity(claims_dir, source, policy) if claims_dir else None
@@ -180,6 +180,10 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     admitted = []
     waiting = {}
     for item in pending:
+        if admit is not None and not admit():
+            waiting[item["issue"]] = dict(issue=item["issue"], status="WAIT",
+                                           rationale="admission_paused", checks={})
+            continue
         guard, reason = capacity.reserve(item, batch.binding, refresh, batch) if capacity else (refresh, None)
         if reason == "CLAIMED_ELSEWHERE":
             batch.record(dict(issue=item["issue"], status=reason, checks={}))
@@ -188,7 +192,7 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
         else:
             admitted.append((item, guard))
     interrupted = False
-    work = partial(run_writers, admitted, capacity, batch, fail_issue, publisher, verifier, supervised)
+    work = partial(run_writers, admitted, capacity, batch, fail_issue, publisher, verifier, supervised, admit)
     if supervised and admitted:
         exit_code = supervision.supervise(work)
         require(exit_code != 2 and refresh(), "supervised execution")
@@ -230,11 +234,16 @@ def run_batch(snapshot, allowlist, fail_issue, state_dir, fd, run_id, local_remo
     return report
 
 
-def run_writers(admitted, capacity, batch, fail_issue, publisher, verifier, supervised):
+def run_writers(admitted, capacity, batch, fail_issue, publisher, verifier, supervised, admit):
     with ThreadPoolExecutor(VERIFIERS) as checks, ThreadPoolExecutor(WRITERS) as writers:
         ready = Barrier(len(admitted) or 1)
         jobs = []
         for item, guard in admitted:
+            if admit is not None and not admit():
+                batch.record(dict(issue=item["issue"], status="BLOCKED", checks={}))
+                if capacity and not supervised:
+                    capacity.release(item["issue"], batch.binding)
+                continue
             # If the process dies after this claim, the outcome stays UNKNOWN.
             if capacity:
                 capacity.start_writer(item["issue"], batch)
