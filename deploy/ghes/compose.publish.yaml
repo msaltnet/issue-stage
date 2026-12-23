@@ -1,0 +1,7 @@
+services:
+  poller:
+    user: "${RUNNER_UID:?Dedicated non-root UID}:${RUNNER_GID:?Dedicated group}"
+    volumes:
+      - ${DOCKER_CLI:?Absolute Docker CLI path}:/usr/bin/docker:ro
+      - ${RUNNER_SOCKET:?Dedicated rootless socket}:/var/run/docker.sock
+      - ${RUNNER_STATE:?Persistent private state directory}:/state

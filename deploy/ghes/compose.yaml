@@ -1,0 +1,23 @@
+services:
+  poller:
+    build:
+      context: ../..
+      dockerfile: deploy/ghes/Dockerfile
+    image: issue-stage-poller:local
+    environment:
+      GHES_TOKEN: ${GHES_TOKEN:?Set GHES_TOKEN}
+    volumes:
+      - ./config:/etc/issue-stage:ro
+      - checkpoints:/state
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=512m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: on-failure:3
+    stop_grace_period: 1m
+    mem_limit: 1g
+    cpus: 1
+volumes:
+  checkpoints:
