@@ -1,6 +1,6 @@
 # Getting Started — Issue Mode & Mission Mode
 
-> The templates support manual GitHub operation. The M1 CLI evaluates local synthetic snapshots. The M2 rehearsal uses local synthetic commits and mock PR records. Live agent execution, overnight automation and real model integration remain planned.
+> The templates support manual GitHub operation. The M1 CLI evaluates local synthetic snapshots. The M2 rehearsal uses local synthetic commits and mock PR records. The [Issue Mode MVP](issue-mode-mvp.md) adds one bounded synthetic shift and a read-only PR queue. Live multi-repository execution and provider telemetry remain planned.
 
 ## 0. Repository roles and preparation
 
