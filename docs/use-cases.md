@@ -1,6 +1,6 @@
 # Issue Stage — Two primary scenarios
 
-> Product goals / 2026-12-16. **Target behavior, not a feature-complete user manual.** The repository currently contains design documents and templates; IssueStage's automated dispatcher, CI agent launcher, state-transition engine, and Night Loop are not yet implemented.
+> This document describes product goals. For runnable examples and current limits, see [Getting started](getting-started.md) and the [GHES polling runner](ghes-runner.md).
 
 ## One product, two entry points
 
