@@ -19,7 +19,7 @@ def inventory(get):
         require(pr["state"] == "open" and pr["base"]["ref"] == "main"
                 and pr["base"]["repo"]["full_name"] == REPO, "open local PR")
         row = dict(pr=f"{URL}/pull/{number}", head=head, draft=pr["draft"],
-                   base=pr["base"]["sha"], decision="HOLD", checks={})
+                   base=string(pr["base"]["sha"], "PR base", SHA), decision="HOLD", checks={})
         rows.append(row)
         if (pr["head"]["repo"] or {}).get("full_name") != REPO:
             continue

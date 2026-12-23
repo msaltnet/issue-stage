@@ -51,3 +51,10 @@ class Queue(unittest.TestCase):
     def test_moved_base_holds(self):
         self.pr["base"]["sha"] = "c" * 40
         self.assertEqual(queue.readback(self.get)["pulls"][0]["decision"], "HOLD")
+
+    def test_missing_base_cannot_match_missing_ci_base(self):
+        self.pr["base"]["sha"] = None
+        for run in self.runs:
+            run["pull_requests"][0]["base"]["sha"] = None
+        with self.assertRaises(InvalidSnapshot):
+            queue.readback(self.get)
