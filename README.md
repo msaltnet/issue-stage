@@ -5,6 +5,10 @@
 > 2026-12-16 — 새 설계 기준선. **Issue-first · PR-driven · CI-executed · Orchestrate-before-every-run**.
 > 이 저장소는 가상 프로젝트의 **Issue Mode MVP**와 실제 Issue Stage PR의 읽기 전용 검토 목록을 제공한다. 운영 저장소의 자동 개발과 배포는 활성화하지 않는다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
 
+## GitHub Enterprise Server에서 Actions 없이 실행
+
+[GHES 폴링 러너 설치와 운영 가이드](docs/ghes-runner.md)와 [설정 예제](deploy/ghes/runner.example.json)를 제공한다. 읽기 전용으로 시작하고, 승인된 Issue에만 격리된 OpenCode 실행·검사·Draft PR 게시를 활성화할 수 있다. 실제 사내 서버와 모델 호환성은 별도로 확인해야 한다.
+
 ## 빠른 시작
 
 Linux 저장소 루트에서 Git과 Python 3.11 이상으로 실행한다.

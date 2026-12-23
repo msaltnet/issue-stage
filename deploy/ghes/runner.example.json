@@ -1,0 +1,28 @@
+{
+  "github": {
+    "base_url": "https://github.example.com",
+    "token_env": "GHES_TOKEN",
+    "bot": "issue-stage-bot"
+  },
+  "runner": {
+    "publish": false,
+    "trigger_label": "agent:ready",
+    "interval_seconds": 30,
+    "max_concurrent_jobs": 3,
+    "timeout_seconds": 300
+  },
+  "agent": {"model": "internal/approved-model"},
+  "projects": [{
+    "repo": "example/atlas",
+    "base": "main",
+    "reviewer": "independent-reviewer",
+    "image": "internal.example.com/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "network": "atlas-model-only",
+    "checks": {
+      "ut": ["python3", "-m", "unittest", "discover", "-s", "tests"],
+      "e2e": ["python3", "checks/e2e.py"],
+      "docs": ["python3", "checks/docs.py"]
+    },
+    "approvals": {}
+  }]
+}
