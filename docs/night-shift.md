@@ -1,6 +1,6 @@
 # Night Shift — Multi-project Concurrent Scheduling
 
-**Status: Target design · 2026-12-16 · 운영 스케줄링 구현 전**
+[Issue Mode MVP](issue-mode-mvp.md)는 가상 배치 한 번의 시간 예약, 외부 파일을 통한 부하 확인과 안전한 중지, 아침 보고를 제공한다. 아래는 운영 목표이며 실제 제공자 지표 연동과 Mission 실행은 남아 있다.
 
 ## 목표
 

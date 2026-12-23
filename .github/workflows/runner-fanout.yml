@@ -1,0 +1,60 @@
+name: M4 runner fan-out
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: m4-runners-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+jobs:
+  project:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        project: [atlas, beacon, canopy]
+    outputs:
+      atlas: ${{ steps.proof.outputs.atlas }}
+      beacon: ${{ steps.proof.outputs.beacon }}
+      canopy: ${{ steps.proof.outputs.canopy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - id: proof
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          proof=$(python3 -m issue_stage.runner_fanout "$PROJECT")
+          printf '%s\n' "$proof"
+          printf '%s=%s\n' "$PROJECT" "$proof" >> "$GITHUB_OUTPUT"
+  m4-runner-fan-in:
+    needs: project
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Require all three project proofs from this attempt
+        env:
+          PROJECT_RESULT: ${{ needs.project.result }}
+          ATLAS: ${{ needs.project.outputs.atlas }}
+          BEACON: ${{ needs.project.outputs.beacon }}
+          CANOPY: ${{ needs.project.outputs.canopy }}
+        run: |
+          echo "[실행 근거]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT)" >> "$GITHUB_STEP_SUMMARY"
+          test "$PROJECT_RESULT" = success
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          python3 -m issue_stage.runner_fanout verify | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Report missing evidence
+        if: failure()
+        run: echo 'HOLD — 세 프로젝트의 동일 실행 근거를 확인하지 못했습니다.' >> "$GITHUB_STEP_SUMMARY"

@@ -3,7 +3,19 @@
 **One Director. Many Projects. Parallel Agents. Verified Quality.**
 
 > 2026-12-16 — 새 설계 기준선. **Issue-first · PR-driven · CI-executed · Orchestrate-before-every-run**.
-> 이 저장소는 **설계, 템플릿, M1 로컬 Dry Run, M2 모의 실행**을 제공한다. 실제 에이전트 실행과 운영 환경 연동은 구현 전이다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
+> 이 저장소는 가상 프로젝트의 **Issue Mode MVP**와 실제 Issue Stage PR의 읽기 전용 검토 목록을 제공한다. 운영 저장소의 자동 개발과 배포는 활성화하지 않는다. 이전 SQLite Runner와 Agent Adapter의 이력은 [파일럿 PR](https://github.com/msaltnet/issue-stage/pull/1)에 보존한다.
+
+## 빠른 시작
+
+Linux 저장소 루트에서 Git과 Python 3.11 이상으로 실행한다.
+
+```bash
+state=$(mktemp -d)
+python3 -m issue_stage.shift demo --state-dir "$state"
+python3 -m issue_stage.shift brief --state-dir "$state"
+```
+
+[Issue Mode MVP 실행 가이드](docs/issue-mode-mvp.md)에서 시간·부하 제한, 재시작, 독립 검증 자료 연결과 실제 GitHub 검토 목록을 확인한다. [세 러너 파일럿](docs/m4.md)은 PR마다 가상 프로젝트의 실패 격리와 재시도를 확인한다.
 
 ## 제품 목표
 
@@ -27,7 +39,7 @@ Mission Mode는 별도 프레임워크가 아니다. **Mission = 상위 Issue + 
 
 **시작하기:** [두 모드의 목표·예시](docs/use-cases.md) · [지금 수동으로 사용하는 방법 / 향후 자동 실행 방법](docs/getting-started.md) · [Mission 실행 계약](docs/mission-mode.md)
 
-> **현재 사용 가능 범위:** Markdown 템플릿을 활용한 수동 GitHub 운영과 가상 스냅샷의 읽기 전용 실행 후보 판정과 모의 Draft PR 생성. 실제 CI Agent와 Mission Night Loop는 구현 전이다.
+> **현재 사용 가능 범위:** 공개 샘플로 계획·실행·검증·아침 보고를 실험할 수 있다. 실제 프로젝트별 승인과 운영 자원 연동, Mission Night Loop는 후속 범위다.
 
 M2 모의 실행, 로컬 모델로 생성한 샘플 후보의 검증, 대상 Git·CI 환경 실증 절차는 [M2 파일럿 가이드](docs/m2-pilot.md)에 있다.
 
