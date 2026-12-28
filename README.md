@@ -9,6 +9,7 @@ GitHub Enterprise Server(GHES)에서는 사내 Linux 호스트 한 대에 **폴�
 | 하고 싶은 일 | 시작점 | 필요한 환경 |
 | --- | --- | --- |
 | 동작과 결과를 먼저 보기 | [로컬 데모](docs/getting-started.md#1-로컬에서-결과-확인하기) | Linux, Git, Python 3.11 이상 |
+| 라벨로 작업 할당·승인·중단 | [라벨 모드 사용법](docs/label-approval.md) | 프로젝트별 승인자와 허용 파일 최초 설정 |
 | 사내 저장소의 Issue 읽기 | [GHES 연결](docs/ghes-runner.md) · [설정 예제](deploy/ghes/runner.example.json) | GHES 접근 권한, 전용 계정의 토큰, 필요시 사내 CA |
 | 승인한 Issue로 Draft PR 만들기 | [첫 Issue 진행 예시](docs/getting-started.md#2-ghes에서-첫-issue-진행하기) | 전용 Docker 환경, OpenCode와 모델, 프로젝트별 검사 명령 |
 | 이 공개 저장소의 PR과 CI 확인 | [검토 목록](docs/issue-mode-mvp.md) · `python3 -m issue_stage.queue` | 인증된 GitHub CLI. 조회 대상은 `msaltnet/issue-stage`로 고정 |
@@ -26,6 +27,10 @@ python3 -m issue_stage.shift brief --state-dir "$state"
 가상 프로젝트 세 개의 변경과 검사를 실행한 뒤 결과를 다시 읽습니다. 각 프로젝트에 `PASS`와 `REVIEW`가 함께 표시될 수 있습니다. 검사는 통과했지만 독립 리뷰 근거가 아직 없다는 뜻입니다. 이때 `approval_queue`는 비어 있습니다.
 
 ## 사내에서 사용하는 흐름
+
+[라벨 모드](docs/label-approval.md)를 켜면 **`agent:ready`로 할당 → 계획 댓글 확인 → `agent:approved`로 실행**합니다. `agent:stop`으로 중단합니다.
+
+기본 설정에서는 운영자가 아래와 같이 Issue별로 승인합니다.
 
 1. **요청자**가 [Issue 양식](templates/issue.md)에 목표, 수정할 파일과 완료 조건을 적고 `agent:ready` 라벨을 붙입니다.
 2. **운영자**가 읽기 전용 조회 결과를 검토하고, 승인한 Issue의 내용 해시·기준 커밋·파일·시도 한도를 러너 설정에 기록합니다. 라벨만 붙이면 코드를 쓰지 않습니다.

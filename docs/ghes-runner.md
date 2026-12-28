@@ -4,6 +4,8 @@ GitHub Actions와 인바운드 웹훅 없이 사내 Linux 호스트 한 대에�
 
 ## 1. 먼저 읽기 전용으로 연결하기
 
+프로젝트에서 [라벨 승인 모드](label-approval.md)를 사용하면 아래의 Issue별 설정 등록을 생략합니다. 라벨 모드 전용 양식과 승인 순서를 따르세요.
+
 준비물은 Python 3.11 이상, Git, 사내 GHES HTTPS 접근 권한, 전용 봇 계정이다. 운영자만 쓸 수 있는 전용 폴더에 [예제 설정](../deploy/ghes/runner.example.json)을 복사한다. 공개 저장소에 실제 URL·토큰·업무 정보를 커밋하지 않는다.
 
 ```bash

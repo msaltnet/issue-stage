@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from .api import Backoff, Client, pages, revision
 from .config import load
 from .engine import Task
+from .labels import LabelGuard, evaluate
 from .workspace import idle
 from ..recovery import digest, save_state
 from ..snapshot import load_json, require
@@ -33,12 +34,17 @@ def project_tick(config, project, api, state, enabled):
     runner = config["runner"]
     results = []
     discovery = "OK"
+    label_mode = "label_approval" in project
+    numbers = dict.fromkeys(project.get("approvals", {}))
     try:
         cursor = state / ("cursor-" + digest([config["github"]["base_url"], repo]) + ".json")
         previous = load_json(cursor) if cursor.exists() else {}
         start = int(time())
         path = repo + "/issues?state=open&sort=updated&direction=desc"
-        if previous.get("ticks", 0) % 20 and previous["start"] <= start:
+        if label_mode:
+            # A PR review need not change the Issue timestamp.
+            path += "&labels=agent%3Aready"
+        elif previous.get("ticks", 0) % 20 and previous["start"] <= start:
             since = datetime.fromtimestamp(previous["start"] - 120, timezone.utc)
             path += "&since=" + since.strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
@@ -46,13 +52,16 @@ def project_tick(config, project, api, state, enabled):
         except Backoff:
             raise
         except Exception:
-            # Discovery is advisory. Every approved Issue is also read directly.
+            # Static approvals can still be read directly if discovery fails.
             issues = []
             discovery = "HOLD"
         for issue in issues:
             if ("pull_request" not in issue and issue["state"] == "open"
                     and runner["trigger_label"] in {label["name"] for label in issue["labels"]}):
-                results.append(dict(issue=issue["number"], revision=revision(issue), status="OBSERVED"))
+                if label_mode:
+                    numbers[str(issue["number"])] = None
+                else:
+                    results.append(dict(issue=issue["number"], revision=revision(issue), status="OBSERVED"))
         base = api(repo + "/git/ref/heads/" + project["base"])["object"]["sha"]
         fd = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
@@ -61,18 +70,31 @@ def project_tick(config, project, api, state, enabled):
         finally:
             os.close(fd)
         # Never depend on issue.updated_at to find PR-only changes or recover an in-flight write.
-        for number in project["approvals"]:
+        for number in numbers:
             if not enabled():
                 break
             try:
-                task = Task(config, project, number, api, state, enabled)
+                selected, guard = project, None
+                if label_mode:
+                    issue = api(repo + "/issues/" + number)
+                    status, policy, grant = evaluate(config, project, number, api, issue, base,
+                                                     publish_state=state if runner["publish"] else None)
+                    if not grant:
+                        results.append(dict(issue=int(number), status=status))
+                        continue
+                    selected = dict(project, approvals={number: policy})
+                    guard = LabelGuard(config, project, number, api, policy, grant, enabled)
+                task = Task(config, selected, number, api, state, enabled, guard=guard)
                 if runner["publish"]:
                     status = task.reconcile()
                 else:
                     task.observe()
                     status = "DRY_RUN"
-                results.append(dict(issue=int(number), status=status, attempt=task.record["attempt"],
-                                    head=task.record.get("head"), pr=task.record.get("pr")))
+                result = dict(issue=int(number), status=status, attempt=task.record["attempt"],
+                              head=task.record.get("head"), pr=task.record.get("pr"))
+                if guard:
+                    result["approval_event"] = grant[0]
+                results.append(result)
             except Backoff:
                 raise
             except Exception as error:

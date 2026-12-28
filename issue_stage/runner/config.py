@@ -59,6 +59,16 @@ def load(path):
             require(set(project["checks"]) == {"ut", "e2e", "docs"}, "required checks")
             for argv in project["checks"].values():
                 require(type(argv) is list and argv and all(type(a) is str and a for a in argv), "argv")
+        if "label_approval" in project:
+            policy = mapping(project["label_approval"], "label approval")
+            require(runner["trigger_label"] == "agent:ready" and not project.get("assignee")
+                    and project.get("approvals", {}) == {}, "exclusive label mode")
+            ids = policy["approver_ids"]
+            require(type(ids) is list and ids and all(type(i) is int and i > 0 for i in ids), "approvers")
+            files = policy["allowed_files"]
+            require(type(files) is list and files and all(FILE.fullmatch(f) for f in files), "allowed files")
+            require(integer(policy["max_attempts"], "attempts", 1) <= 10, "attempt budget")
+            continue
         for key, task in mapping(project["approvals"], "approvals").items():
             string(key, "issue", re.compile("[1-9][0-9]*"))
             string(task["revision"], "revision", HASH)
