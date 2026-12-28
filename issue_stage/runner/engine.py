@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from .api import pages, revision
 from .workspace import Workspace
+from .labels import STOP, names
 from ..concurrent import VERIFIERS
 from ..quality import FANOUT
 from ..recovery import digest, save_state
@@ -20,7 +21,8 @@ SLOTS = BoundedSemaphore(VERIFIERS)
 
 
 class Task:
-    def __init__(self, config, project, number, api, state, enabled):
+    def __init__(self, config, project, number, api, state, enabled, *, guard=None):
+        self.label_guard = guard
         self.config, self.project, self.number = config, project, number
         self.api, self.enabled = api, enabled
         self.policy = project["approvals"][number]
@@ -49,6 +51,7 @@ class Task:
     def observe(self):
         require(self.enabled(), "paused")
         issue = self.api(self.endpoint("issues/" + self.number))
+        require(STOP not in names(issue), "stop label")
         require("pull_request" not in issue and issue["state"] == "open"
                 and str(issue["number"]) == self.number and revision(issue) == self.policy["revision"]
                 and self.config["runner"]["trigger_label"] in {x["name"] for x in issue["labels"]},
@@ -58,6 +61,8 @@ class Task:
         base = self.project["base"]
         require(self.api(self.endpoint("git/ref/heads/" + base))["object"]["sha"] == self.policy["base_sha"],
                 "base changed")
+        if self.label_guard:
+            self.label_guard.verify(issue, self.policy["base_sha"])
         refs = self.api(self.endpoint("git/matching-refs/heads/" + self.branch))
         matches = [r["object"]["sha"] for r in refs if r["ref"] == "refs/heads/" + self.branch]
         require(len(matches) <= 1, "branch ambiguity")
@@ -110,7 +115,8 @@ class Task:
         self.guard(snapshot)
         self.save("WORKING", attempt=attempt)
         with tempfile.TemporaryDirectory() as temp:
-            workspace = Workspace(self.config, self.project, Path(temp) / "repo", self.api.token, self.enabled)
+            workspace = Workspace(self.config, self.project, Path(temp) / "repo", self.api.token,
+                                  self.label_guard or self.enabled)
             workspace.checkout(self.branch if head else self.project["base"], head or self.policy["base_sha"])
             self.guard(snapshot)
             prompt = json.dumps(dict(title=issue["title"], description=issue["body"], review=review,
@@ -178,7 +184,8 @@ class Task:
             return "CHECKED" if record["result"] == "success" else "FAILED"
         self.save("CHECKING")
         with tempfile.TemporaryDirectory() as temp:
-            workspace = Workspace(self.config, self.project, Path(temp) / "repo", self.api.token, self.enabled)
+            workspace = Workspace(self.config, self.project, Path(temp) / "repo", self.api.token,
+                                  self.label_guard or self.enabled)
             workspace.checkout(self.branch, head)
             self.guard(snapshot)
             checks = self.tests(workspace)
