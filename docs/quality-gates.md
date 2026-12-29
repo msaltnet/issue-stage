@@ -52,12 +52,24 @@ Mission에서는 **설계 시작 전에** 유저 시나리오·PRD/TRD·보안·
 | **G1: Acceptance Traceability** | 각 필수 AC-ID ↔ 고정된 테스트/검토 방법 ↔ 결과/증거 링크 1:1 매핑 | Needs Input/수정 |
 | **G2: Automated Quality** | 빌드, lint/typecheck, 관련 unit/integration 테스트, repo의 필수 CI Checks | 실패/재작업 |
 | **G3: No Regression & No Gaming** | 고정 Baseline 대비 오류/성능·호환성 퇴행 없음; 테스트/검사 삭제·약화·우회 없음 | 차단/사람 승인 |
-| **G4: Independent Review** | 구현 세션과 분리된 Reviewer의 설계/보안/유지보수·AC 충족 검토, 미해결 필수 지적 0 | 재작업 |
+| **G4: Independent Review** | 구현 세션과 분리된 Reviewer의 설계/보안/유지보수·AC 충족 검토, 미해결 필수 지적 0. Reviewer는 사람이거나 구현과 분리된 읽기 전용 에이전트 실행 | 재작업 |
 | **G5: Artifact Integrity** | 테스트/리뷰/AC 증거가 **모두 현재 후보 Commit SHA**를 참조하고 승인 Scope 내 변경 | stale → 재검증 |
 | **G6: Audit & Reporting** | Run ID, 결정, Issue revision, PR/SHA, 근거와 잔여 위험이 Issue Run Summary/PR에 기록 | 보고 보완 |
-| **G7: Human Decision** | 해당 정확한 버전에 대한 Director 완료 승인, 병합/배포는 각각 별도 결정 | Needs Review 유지 |
+| **G7: Human Decision** | 해당 정확한 버전에 대한 Director 완료 승인 또는 [위임된 병합](#위임된-병합). 배포는 항상 별도 인간 결정 | Needs Review 유지 |
 
 **G0~G6 모두 PASS여야 Needs Review.** G7은 최종 Done/병합과 같은 인간 결정. CI가 실행되지 않았거나 SKIPPED/UNKNOWN/STALE이면 PASS 취급하지 않는다.
+
+## 위임된 병합
+
+운영자가 프로젝트에 `auto_merge`를 허용한 GHES 러너는 다음을 **모두** 확인한 경우에만 사람의 별도 결정 없이 병합한다.
+
+1. 등록된 승인자가 붙인 라벨에 근거한 계획 승인이 현재 본문에 유효하고 중지 요청이 없다.
+2. 분리된 에이전트 리뷰가 **현재 SHA**를 통과시키고 사람의 리뷰가 필요 없다고 판단했다.
+3. 같은 SHA에서 UT·E2E·Docs와 저장소의 CI가 통과했다.
+4. 변경이 승인된 파일 안에 있고, PR이 최신 기준 브랜치를 포함하며, 선행 Issue가 모두 끝났다.
+5. 사람의 변경 요청이 남아 있지 않고, 지정된 리뷰어가 이미 관여한 PR이 아니다.
+
+하나라도 확인할 수 없으면 사람에게 넘긴다. 커밋이 바뀌면 처음부터 다시 확인한다. 구현과 리뷰를 모두 에이전트가 하므로 고정된 검사와 필수 CI가 부족한 저장소에는 허용하지 않는다. Mission의 최종 통합과 배포는 위임 대상이 아니다.
 
 ## AC 평가 기록
 
@@ -117,9 +129,9 @@ gate_result: NOT_READY
 - Agent가 Gate 테스트 스크립트, CI Workflow, 보안 설정, AC 자체를 수정하면 **승인된 Scope/정책**에 해당하는지 독립 검사한다.
 - 필수 검사 disable, test skip, 예외 묵살, Baseline 변경, 결과 스푸핑은 차단.
 - 코드와 테스트/검증 정책을 동일 Agent가 임의로 바꾸고 승인하는 구조 금지.
-- Reviewer는 실행 세션과 독립된 읽기 세션이며 자동 승인된 PR 병합 권한 없음.
+- Reviewer는 실행 세션과 독립된 읽기 세션이며 직접 병합할 권한이 없다. 위임된 병합은 러너가 조건을 확인한 뒤 수행한다.
 - 불확실·평가 불가 항목은 ASSUMED PASS가 아니라 **NEEDS_INPUT**.
 
 ## 최종 Gate 증명
 
-정확한 Issue revision, 현재 PR SHA, AC별 증거, 필수 CI checks, Reviewer의 독립 검토, 해결되지 않은 위험, 자원/작업 이력을 PR에 보여준다. **사람이 그 버전을 확인한 후 Done을 결정**한다. 실제 병합·배포는 별도 권한·환경·버전 승인 대상이다.
+정확한 Issue revision, 현재 PR SHA, AC별 증거, 필수 CI checks, Reviewer의 독립 검토, 해결되지 않은 위험, 자원/작업 이력을 PR에 보여준다. **사람이 그 버전을 확인하거나 위임된 병합 조건을 충족한 후 Done을 결정**한다. 실제 병합·배포는 별도 권한·환경·버전 승인 대상이다.

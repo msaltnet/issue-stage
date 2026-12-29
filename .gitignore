@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 
 .runner-state/
+.runner-logs/
 runner.json
 deploy/ghes/config/
 .env

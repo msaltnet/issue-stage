@@ -92,8 +92,8 @@ class Transport(unittest.TestCase):
                 subprocess.run(["git", "clone", "-q", "--bare", seed.root, root / "example/atlas.git"], check=True)
                 work = Workspace(cfg, project, root / "work", client.token)
                 work.checkout("main", base)
-                with patch("issue_stage.runner.workspace.isolated", return_value={"file": "YQ=="}):
-                    head = work.implement(dict(files=["file"]), "fixture")
+                with patch("issue_stage.runner.workspace.isolated", return_value=("", {"file": "YQ=="}, None)):
+                    head = work.implement("implement", {}, ["file"], "fixture")
                 work.push("issue-stage/7", None)
                 self.assertEqual(seed.git("--git-dir=" + str(root / "example/atlas.git"),
                                           "rev-parse", "issue-stage/7").decode().strip(), head)

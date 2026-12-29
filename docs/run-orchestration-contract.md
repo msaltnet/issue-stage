@@ -107,7 +107,8 @@ Issue 본문은 Director가 승인한 Goal, Scope, AC, 정책, 의존성의 **�
 - 전체 프로젝트를 배정하는 중앙 Dispatcher는 한 번에 하나의 판단/Claim 단계만 수행하되 **하위 Job은 병렬** 가능.
 - 중앙 CI Repo에서 per-Issue concurrency/실행 ID를 관리하며 각 Job 직전 Issue revision/HEAD/활성 Run을 readback. 저장소별 단독 concurrency만으로 전역 중복 방지 보장하지 않음.
 - 재시도 시 Run ID에 대응하는 기존 Issue Comment/PR/CI 상태를 확인해 **중복 PR·댓글·코드 쓰기를 억제**.
-- 원격 쓰기 결과가 불명확하거나 시작 당시 승인 revision/HEAD가 바뀌었다면 실행을 중지하고 필요 시 사람의 재승인 요청.
+- 원격 쓰기 결과가 불명확하면 먼저 다시 읽는다. 반영되지 않았고 예상 SHA나 고유 키로 중복을 막을 수 있는 쓰기만 재실행하며, 그 외에는 중지한다.
+- 시작 당시 승인 revision/HEAD가 바뀌었다면 결과를 게시하지 않고 현재 상태에서 다시 판단한다. 승인이 더 이상 유효하지 않으면 사람의 재승인을 요청한다.
 - 사람의 취소/일시중지 또는 보안 Kill Switch 시 새 배정 금지. 중단된 Run은 결과 UNKNOWN/INTERRUPTED로 기록하고 재실행 전 실제 상태 확인.
 
 ## 8. Reviewed 이후 Verification Fan-out/Fan-in
@@ -132,7 +133,7 @@ Reviewed 단계에서 Orchestrator는 같은 승인 Issue revision/PR HEAD SHA�
 - **Run 종료:** Child Issue 실행 Summary + Parent Mission 최신 체크포인트/계획 대비 진행도·차단 사유를 기록. 세션만으로 상태 보존 금지.
 - **요건 변경:** 승인 Design/Plan digest가 변경되거나 새 Child/Scope가 생기면 Plan reapproval Gate로 중단.
 - **통합 품질:** Child Issue Verified와 Mission Verified는 별개. 최종 통합 SHA에서 Mission AC/독립 Review + UT/E2E/Docs 전체 검증이 필요.
-- **보호 브랜치 병합:** 사람의 정확한 SHA 승인 전 자동 병합/배포 금지. Verified가 Done을 의미하지 않음.
+- **보호 브랜치 병합:** Mission의 최종 통합은 사람의 정확한 SHA 승인 전 병합 금지. 하위 PR은 [위임된 병합](quality-gates.md#위임된-병합) 조건을 만족할 때만 자동 병합 가능. 자동 배포 금지. Verified가 Done을 의미하지 않음.
 
 상세 상태 모델: [Mission Mode](mission-mode.md).
 

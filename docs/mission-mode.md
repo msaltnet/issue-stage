@@ -57,14 +57,14 @@ If no work is eligible, terminate cleanly as WAIT or NEEDS_INPUT rather than rep
 
 ## Sequential dependencies before merge
 
-**Verified is not Done.** A child may be fully reviewed and verified before its protected-base PR is merged by a human. The next child can depend on verified code only through a **pre-approved isolated integration method**.
+**Verified is not Done.** A child may be fully reviewed and verified before its protected-base PR is merged, either by a human or under the [delegated merge rules](quality-gates.md#위임된-병합). The next child can depend on verified code only through a **pre-approved isolated integration method**.
 
 Initial design choices for implementation evaluation:
 
 - **Mission integration branch and Draft PR**: serial child modifications/checkpoints on a dedicated branch, one writer; later modifications trigger new integration verification on the final SHA.
 - **Stacked Draft PRs**: later child branches explicitly based on exact verified predecessor commits, with a known rebase/merge approval order.
 
-MVP may choose one method based on actual CI/Git constraints, but **must not claim a protected base contains an unmerged predecessor**. A branch strategy is part of the approved Mission plan. Child-level checks are evidence of child work; **Mission-level checks MUST run again on the final integrated SHA**. No automatic merge to protected branches or deploy.
+MVP may choose one method based on actual CI/Git constraints, but **must not claim a protected base contains an unmerged predecessor**. A branch strategy is part of the approved Mission plan. Child-level checks are evidence of child work; **Mission-level checks MUST run again on the final integrated SHA**. No automatic merge of the final integrated delivery and no automatic deploy. A child PR may merge automatically only under the delegated merge rules.
 
 ## State and quality model
 

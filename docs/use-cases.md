@@ -13,7 +13,7 @@
 | Execution | Implement → Review → UT/E2E/Docs fan-out → Verified | Discover → Design → Approve plan → Repeated Issue Mode on dependency graph → Integrate & Verify |
 | Time horizon | One or several bounded CI executions | Many bounded executions over a night or multiple nights |
 | Output | Draft PR with AC-mapped same-SHA evidence | Design PR(s), Issue plan, integrated candidate, final Mission evidence & morning brief |
-| Done | Human-approved merge confirmed | Mission integration gate + human-approved final merge confirmed |
+| Done | Human-approved or [delegated](quality-gates.md#위임된-병합) merge confirmed | Mission integration gate + human-approved final merge confirmed |
 
 **Common contract:** Issue/PR/CI/Docs are the durable record; each execution re-reads them, runs one bounded step and writes a run summary. Agents suggest tasks and produce artifacts; deterministic policy and human approvals authorize execution and transitions.
 
@@ -26,7 +26,7 @@ Example: "An API returns a wrong validation error for an invalid request."
 3. **Implement**: Developer produces commits and a Draft PR; basic build/test succeeds → **Implemented**.
 4. **Independent review**: Reviewer assesses current PR SHA, requirements and security; review PASS → **Reviewed**.
 5. **Parallel verification**: independently run **UT**, **E2E**, and **Docs** checks on **the same current SHA**. Each produces PASS/FAIL/PENDING/BLOCKED/STALE plus CI evidence. All three PASS + valid reviewer/mandatory CI + AC coverage → **Verified**.
-6. **Human decision**: Director reviews the actual candidate SHA and authorizes merge; after merge is confirmed → **Done**.
+6. **Human decision**: Director reviews the actual candidate SHA and authorizes merge, unless the operator delegated it and every [delegated merge condition](quality-gates.md#위임된-병합) holds; after merge is confirmed → **Done**.
 7. **On failure**: preserve findings in Issue/PR/CI; fix within approved Scope, invalidate stale checks and rerun review + all three checks. If blocked, keep the last stage and record why.
 
 **Acceptance:** A single unverified/missing result cannot promote the Issue. The Agent cannot mark its own output Done.
@@ -40,7 +40,7 @@ Example: "Create a usable natural-language photo-search feature for an existing 
 3. **Design Gate**: an independent reviewer checks feasibility, completeness, safety, operability and verifiability; Director approves **versioned design + scope + child Issue plan + execution limits**. Until approved, the Mission remains in planning and no code-writing child work starts.
 4. **Prepare children**: create approved child Issues, each with Scope/AC, a designated verification approach and dependency references. An agent may propose additional children, but such a proposal is not automatically executable.
 5. **Night Loop**: on **each bounded CI execution**, reload parent Mission + approved plan + child Issues + PRs + Checks + Docs and capacity; pick the next dependency-ready child. Independent child Issues may run in parallel; dependent ones run sequentially. Record a per-run summary and a cumulative Mission progress update.
-6. **Unmerged dependency handling**: a verified child is **not** automatically merged. A successor may use its pinned, verified candidate only via an **explicitly approved isolated integration strategy** (e.g., a Mission integration branch / stacked draft PRs), with one writer and fresh checks. Without a verified integration strategy it must WAIT; do not pretend unmerged code is already on the protected base branch.
+6. **Unmerged dependency handling**: a verified child is **not** automatically merged unless the project allows delegated merges. A successor may use its pinned, verified candidate only via an **explicitly approved isolated integration strategy** (e.g., a Mission integration branch / stacked draft PRs), with one writer and fresh checks. Without a verified integration strategy it must WAIT; do not pretend unmerged code is already on the protected base branch.
 7. **Integrate and verify**: individual child PASS is insufficient. Run full Mission-level UT/E2E/Docs, independent integration review and end-to-end acceptance on the **final combined SHA**. Changing the combined SHA invalidates the previous Mission-level checks.
 8. **Morning Brief / Delivery**: show design decisions, child status, implemented behavior, exact commit(s), tests/evidence, risks and blocked decisions. Director approves the precise delivery version and merge; only then Mission → Done.
 
