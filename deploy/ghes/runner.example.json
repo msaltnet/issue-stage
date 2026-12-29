@@ -6,7 +6,7 @@
   },
   "runner": {
     "publish": false,
-    "trigger_label": "agent:ready",
+    "trigger_label": "human:ready",
     "interval_seconds": 30,
     "max_concurrent_jobs": 3,
     "timeout_seconds": 300

@@ -4,4 +4,4 @@ services:
     volumes:
       - ${DOCKER_CLI:?Absolute Docker CLI path}:/usr/bin/docker:ro
       - ${RUNNER_SOCKET:?Dedicated rootless socket}:/var/run/docker.sock
-      - ${RUNNER_STATE:?Persistent private state directory}:/state
+      - ${RUNNER_LOGS:?Private log directory}:/logs

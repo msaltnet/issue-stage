@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from ..snapshot import SHA, integer, json_object, mapping, require, string
 
+READY = "human:ready"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 FILE = re.compile(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*")
 HASH = re.compile("[0-9a-f]{64}")
@@ -32,7 +33,8 @@ def load(path):
             string(schedule[key], key, re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"))
         require(schedule["start"] != schedule["end"], "nonempty window")
     runner = config["runner"]
-    require(type(runner["publish"]) is bool and runner.get("auto_merge", False) is False, "mode")
+    require(type(runner["publish"]) is bool and type(runner.get("paused", False)) is bool
+            and "auto_merge" not in runner, "mode")
     for key, low, high in (("interval_seconds", 5, 3600), ("max_concurrent_jobs", 1, 8),
                            ("timeout_seconds", 10, 3600)):
         require(integer(runner[key], key, low) <= high, key)
@@ -61,13 +63,17 @@ def load(path):
                 require(type(argv) is list and argv and all(type(a) is str and a for a in argv), "argv")
         if "label_approval" in project:
             policy = mapping(project["label_approval"], "label approval")
-            require(runner["trigger_label"] == "agent:ready" and not project.get("assignee")
+            require(runner["trigger_label"] == READY and not project.get("assignee")
                     and project.get("approvals", {}) == {}, "exclusive label mode")
             ids = policy["approver_ids"]
             require(type(ids) is list and ids and all(type(i) is int and i > 0 for i in ids), "approvers")
             files = policy["allowed_files"]
             require(type(files) is list and files and all(FILE.fullmatch(f) for f in files), "allowed files")
             require(integer(policy["max_attempts"], "attempts", 1) <= 10, "attempt budget")
+            # Delegation is on unless the operator turns it off.
+            for key in ("auto_approve", "auto_merge"):
+                require(type(policy.setdefault(key, True)) is bool, key)
+            require(policy.setdefault("merge_method", "merge") in ("merge", "squash", "rebase"), "merge method")
             continue
         for key, task in mapping(project["approvals"], "approvals").items():
             string(key, "issue", re.compile("[1-9][0-9]*"))

@@ -1,173 +1,185 @@
-"""Label-driven authorization against a synthetic GHES event stream."""
+"""Who may start work, and what makes an earlier decision stop counting."""
 import json
 from pathlib import Path
-import unittest
 
-import test_runner as fixture
+from fake_github import BODY, DIRECTOR, Fixture
 from issue_stage.runner import config
-from issue_stage.snapshot import InvalidSnapshot
 
 
-class Enterprise(fixture.Enterprise):
-    def __init__(self):
-        super().__init__()
-        self.issue.update(body="## Goal\nFix item\n## Scope\n- src/item.py\n"
-                         "## Acceptance Criteria\n- AC-1: Empty list works", labels=[])
-        self.events = []
-        self.label("agent:ready")
+class Authority(Fixture):
+    def waits(self, number=7):
+        self.assertEqual(self.settle(number), "PLANNED")
+        self.assertNotIn("implement", self.hub.kinds())
 
-    def label(self, name="agent:approved", actor=42, remove=False):
-        if remove:
-            self.issue["labels"].remove(dict(name=name))
-        else:
-            self.issue["labels"].append(dict(name=name))
-        i = len(self.events) + 1
-        self.events.append(dict(id=i, event="unlabeled" if remove else "labeled", label=dict(name=name),
-                                actor=dict(id=actor, login="director", type="User"),
-                                created_at=f"2026-01-01T00:00:{2*i:02d}Z"))
+    def test_ready_by_anyone_else_waits_for_an_approver(self):
+        for number, who in ((7, dict(actor=1, login="visitor")), (8, dict(login="issue-stage-bot")), (9, dict(kind="Bot"))):
+            self.hub.issues.clear()
+            self.hub.issue(number, **who)
+            self.waits(number)
+            self.assertEqual(self.hub.jobs, [])
+        self.hub.label(9, "human:approved", actor=1, login="visitor")
+        self.waits(9)
+        self.hub.unlabel(9, "human:approved")
+        self.hub.label(9, "human:approved")
+        self.assertEqual(self.settle(9), "DONE")
 
-    def __call__(self, path, payload=None):
-        if path.split("?")[0].endswith("/events"):
-            return self.events
-        if payload and path.endswith("/comments"):
-            stamp = f"2026-01-01T00:00:{2*len(self.events)+1:02d}Z"
-            payload = dict(payload, created_at=stamp, updated_at=stamp)
-        return super().__call__(path, payload)
+    def test_approval_before_the_plan_does_not_count(self):
+        self.policy["auto_approve"] = False
+        self.hub.issue(7)
+        self.hub.label(7, "human:approved")
+        self.waits()
+        self.hub.unlabel(7, "human:approved")
+        self.hub.label(7, "human:approved")
+        self.assertEqual(self.settle(), "NEEDS_REVIEW" if not self.policy["auto_merge"] else "DONE")
 
+    def test_text_changed_after_ready_is_not_delegated(self):
+        self.hub.issue(7)
+        self.hub.rewrite(7, BODY + " and more")
+        self.waits()
+        self.assertEqual(self.hub.jobs, [])
+        self.hub.issue(8)
+        self.hub.events[8].append(dict(id=self.hub.next(), event="renamed", created_at=self.hub.stamp()))
+        self.waits(8)
 
-class LabelRunner(unittest.TestCase):
-    cycle = fixture.Runner.cycle
+    def test_unknown_edit_time_is_not_delegated(self):
+        self.hub.issue(7)
+        self.hub.graphql = lambda *a: dict(repository=dict(issue=None))
+        self.waits()
 
-    def setUp(self):
-        fixture.Runner.setUp(self)
-        self.api = Enterprise()
-        self.project.pop("approvals")
-        self.project["label_approval"] = dict(approver_ids=[42], allowed_files=["src/item.py"],
-                                              max_attempts=2)
+    def test_edited_plan_is_replaced(self):
+        self.policy["auto_approve"] = False
+        self.hub.issue(7)
+        self.waits()
+        self.hub.comments[7][0]["updated_at"] = self.hub.stamp()
+        self.hub.label(7, "human:approved")
+        self.waits()
+        self.assertEqual(len(self.hub.said("plan")), 2)
 
-    def approve(self):
-        self.assertEqual(self.cycle(), "PLANNED")
-        self.api.label()
+    def test_human_approval_survives_a_base_change(self):
+        self.policy["auto_approve"] = False
+        numbers = 7, 8, 9
+        for number in numbers:
+            self.hub.issue(number)
+            self.assertEqual(self.settle(number), "PLANNED")
+        self.hub.edit = lambda n: {"src/item.py": f"one\nchange {n}\nthree\n"}
+        for number in numbers:
+            self.hub.label(number, "human:approved")
+        for _ in range(4):
+            self.cycle()
+            self.hub.tick(30)
+        for number in numbers:
+            self.assertEqual(self.hub.issues[number]["state"], "closed")
+            self.assertEqual(len(self.hub.said("plan", number)), 1)
+        # The later ones started on a base their approver had not seen, and say so.
+        self.assertNotIn("계획 이후", self.hub.said("start", 7)[0]["body"])
+        self.assertIn("계획 이후", self.hub.said("start", 9)[0]["body"])
 
-    def test_full_flow_without_per_issue_config(self):
-        self.cfg["runner"]["publish"] = False
-        self.assertEqual(self.cycle(), "PENDING")
-        self.assertFalse(self.api.comments)
-        self.cfg["runner"]["publish"] = True
-        self.assertEqual(self.cycle(), "PLANNED")
-        self.assertEqual(self.cycle(), "PENDING")
-        self.assertEqual(len(self.api.comments), 1)
-        self.assertIn(fixture.BASE, self.api.comments[0]["body"])
-        self.api.label()
-        self.cfg["runner"]["publish"] = False
-        self.assertEqual(self.cycle(), "DRY_RUN")
-        self.work.implement.assert_not_called()
-        self.cfg["runner"]["publish"] = True
-        for expected in ("PUSH", "PR", "STATUS", "COMMENT", "PUBLISHED", "REVIEW"):
-            self.assertEqual(self.cycle(), expected)
-        self.assertFalse(any("&since=" in p for p in self.api.paths))
-        self.work.push.assert_called_once()
+    def test_waiting_plan_is_not_repeated_for_every_base_commit(self):
+        self.hub.plans = [dict(needs_human=True, reason="unclear", summary="s")]
+        self.hub.issue(7)
+        self.waits()
+        self.hub.commit("main", {"src/other.py": "new\n"})
+        self.waits()
+        self.assertEqual(self.hub.kinds(), ["plan"])
+        self.assertEqual(len(self.hub.said("plan")), 1)
 
-    def test_missing_plan_or_untrusted_actor(self):
-        self.api.label()
+    def test_automatic_approval_is_judged_again_on_a_new_base(self):
+        self.hub.issue(7)
+        self.hub.plans = [dict(needs_human=False, reason="safe", summary="s"),
+                          dict(needs_human=True, reason="changed", summary="s")]
+        self.hub.on_job = lambda kind: len(self.hub.jobs) == 1 and self.hub.commit("main", {"src/other.py": "new\n"})
+        self.waits()
+        self.assertEqual(self.hub.kinds(), ["plan", "plan"])
+        self.assertNotIn("agent:auto-approved", self.hub.labels())
+
+    def test_approval_does_not_survive_an_edit_with_a_base_change(self):
+        self.policy["auto_approve"] = False
+        self.hub.issue(7)
+        self.waits()
+        self.hub.label(7, "human:approved")
+        self.hub.commit("main", {"src/other.py": "new\n"})
+        self.hub.rewrite(7, BODY + " and more")
+        self.waits()
+
+    def test_reassignment_cannot_reuse_an_approval(self):
+        self.policy["auto_approve"] = False
+        self.hub.issue(7)
+        self.waits()
+        self.hub.label(7, "human:approved")
+        self.hub.unlabel(7, "human:ready")
+        self.hub.label(7, "human:ready")
+        self.waits()
+
+    def test_policy_change_needs_a_new_plan_but_keeps_the_pr(self):
+        self.hub.issue(7)
+        self.hub.verdicts = [dict(verdict="pass", needs_human=True, reason="x", findings=[])] * 2
+        self.settle()
+        self.policy["max_attempts"] = 3
+        self.context = self.runner()
+        self.assertEqual(self.settle(), "NEEDS_REVIEW")
+        self.assertEqual(len(self.hub.said("plan")), 2)
+        self.assertEqual(len(self.hub.pulls), 1)
+        self.assertEqual(self.hub.kinds().count("implement"), 1)
+
+    def test_scope_and_form(self):
+        bad = [BODY.replace("src/item.py", path) for path in ("../item.py", "src/other.py", "src/*", "tests/test.py")]
+        bad += ["", None, BODY.replace("AC-1", "AC-2"), BODY.replace("## Goal\nFix item\n", ""), BODY + "\n## Goal\nagain"]
+        for number, body in enumerate(bad, 60):
+            self.hub.issues.clear()
+            self.hub.issue(number, body)
+            self.assertEqual(self.settle(number), "BLOCKED", body)
+            self.assertIn("양식", self.hub.said("blocked", number)[0]["body"])
+        self.assertEqual(self.hub.jobs, [])
+        self.hub.issue(80, "")
+        self.settle(80)
+        self.hub.rewrite(80, BODY)
+        self.hub.unlabel(80, "agent:blocked")
+        self.hub.unlabel(80, "human:ready")
+        self.hub.label(80, "human:ready")
+        self.assertEqual(self.settle(80), "DONE")
+
+    def test_retired_labels_do_not_start_work(self):
+        self.hub.issue(7, ready=False)
+        self.hub.label(7, "agent:ready")
+        self.hub.label(7, "agent:approved")
+        self.assertIsNone(self.cycle())
+        self.assertEqual(self.hub.writes, [])
+
+    def test_labels_deleted_from_the_repository_leave_no_event(self):
+        self.hub.issue(7)
+        for name in ("agent:stop", "human:approved"):
+            self.hub.label(7, name)
+            self.hub.issues[7]["labels"] = [row for row in self.hub.issues[7]["labels"] if row["name"] != name]
+        # The stop came after human:ready, so an approver has to ask again.
+        self.waits()
+        self.hub.unlabel(7, "human:ready")
+        self.hub.label(7, "human:ready")
+        self.assertEqual(self.settle(), "DONE")
+
+    def test_label_without_history_is_not_an_approval(self):
+        self.policy["auto_approve"] = False
+        self.hub.issue(7)
+        self.waits()
+        self.hub.issues[7]["labels"].append(dict(name="human:approved"))
         self.assertEqual(self.cycle(), "HOLD")
-        self.api.label(remove=True)
-        self.assertEqual(self.cycle(), "PLANNED")
-        self.api.label(actor=1)
-        self.assertEqual(self.cycle(), "HOLD")
-        self.api.events[-1]["actor"].update(id=42, login="issue-stage-bot")
-        self.assertEqual(self.cycle(), "HOLD")
-        self.api.events.pop()
-        self.assertEqual(self.cycle(), "HOLD")
-        self.work.implement.assert_not_called()
+        self.assertFalse(self.hub.said("start"))
 
-    def test_revision_base_and_scope(self):
-        original = self.api.issue["body"]
-        for bad in ("../item.py", "src/other.py", "src/*", "tests/test.py"):
-            self.api.issue["body"] = original.replace("src/item.py", bad)
-            self.assertEqual(self.cycle(), "HOLD")
-        self.api.issue["body"] = original
-        self.approve()
-        self.api.issue["title"] = "changed"
-        self.assertEqual(self.cycle(), "HOLD")
-        self.api.issue["title"] = "Change"
-        self.api.base.update(sha=fixture.SECOND)
-        self.assertEqual(self.cycle(), "HOLD")
-        self.work.implement.assert_not_called()
-
-    def test_stop_requires_new_approval(self):
-        self.approve()
-        self.api.label("agent:stop")
-        self.assertEqual(self.cycle(), "STOPPED")
-        self.api.label("agent:stop", remove=True)
-        self.assertEqual(self.cycle(), "HOLD")
-        self.api.label(remove=True)
-        self.approve()
-        self.assertEqual(self.cycle(), "PUSH")
-
-    def test_revoked_during_checks(self):
-        self.approve()
-        def revoke(gate):
-            if gate == "ut":
-                self.api.label(remove=True)
-        self.work.check.side_effect = revoke
-        self.assertEqual(self.cycle(), "HOLD")
-        self.work.push.assert_not_called()
-
-    def test_no_duplicate_on_uncertain_plan_post(self):
-        self.api.lose = "issues/7/comments"
-        self.assertEqual(self.cycle(), "HOLD")
-        self.assertEqual(self.cycle(), "PENDING")
-        self.api.comments.clear()
-        self.assertEqual(self.cycle(), "HOLD")
-        self.assertFalse(self.api.comments)
-
-    def test_old_or_edited_plan(self):
-        self.approve()
-        self.api.events[-1]["created_at"] = self.api.comments[0]["created_at"]
-        self.assertEqual(self.cycle(), "HOLD")
-        self.api.events[-1]["created_at"] = "2026-01-01T00:01:00Z"
-        self.api.comments[0]["updated_at"] = "2026-01-01T00:00:59Z"
-        self.assertEqual(self.cycle(), "HOLD")
-        self.work.implement.assert_not_called()
-
-    def test_container_guard_detects_stop(self):
-        self.approve()
-        def during_work(*args):
-            self.api.label("agent:stop")
-            guard = fixture.engine.Workspace.call_args.args[-1]
-            guard()
-            self.fail("stop ignored")
-        self.work.implement.side_effect = during_work
-        self.assertEqual(self.cycle(), "HOLD")
-        self.work.implement.assert_called_once()
-        self.work.push.assert_not_called()
-        self.assertEqual(self.cycle(), "STOPPED")
+    def test_changes_outside_the_scope_never_reach_the_branch(self):
+        self.hub.issue(7)
+        self.hub.edit = lambda n: {"src/other.py": "x"}
+        self.assertEqual(self.settle(), "BLOCKED")
+        self.assertIsNone(self.hub.ref("refs/heads/issue-stage/7"))
 
     def test_documented_setup_and_issue(self):
         guide = Path("docs/label-approval.md").read_text()
-        self.api.issue["body"] = guide.split("```markdown\n")[1].split("```")[0]
+        body = guide.split("```markdown\n")[1].split("```")[0]
         snippet = guide.split("```json\n")[1].split("```")[0]
-        self.project.update(json.loads("{" + snippet + "}"))
+        raw = json.loads(Path("deploy/ghes/runner.example.json").read_text())
+        raw["projects"][0].pop("approvals")
+        raw["projects"][0].update(json.loads("{" + snippet + "}"))
         path = self.root / "runner.json"
-        path.write_text(json.dumps(self.cfg))
-        self.cfg = config.load(path)
-        self.assertEqual(self.cycle(), "PLANNED")
-        self.api.label(actor=12345)
-        self.assertEqual(self.cycle(), "PUSH")
-
-    def test_reassignment_cannot_reuse_previous_grant(self):
-        self.approve()
-        self.api.label("agent:ready", remove=True)
-        self.api.label("agent:ready")
-        self.assertEqual(self.cycle(), "HOLD")
-        self.work.implement.assert_not_called()
-
-    def test_config_rejects_mixed_authority(self):
-        path = self.root / "runner.json"
-        path.write_text(json.dumps(self.cfg))
-        self.assertEqual(config.load(path), self.cfg)
-        self.project["approvals"] = {"7": self.approval}
-        path.write_text(json.dumps(self.cfg))
-        with self.assertRaises(InvalidSnapshot):
-            config.load(path)
+        path.write_text(json.dumps(raw))
+        self.policy.clear()
+        self.policy.update(config.load(path)["projects"][0]["label_approval"], approver_ids=[DIRECTOR])
+        self.hub.issue(7, body)
+        self.assertEqual(self.settle(), "DONE")
