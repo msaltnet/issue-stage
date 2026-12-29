@@ -6,7 +6,7 @@ services:
     image: issue-stage-poller:local
     environment:
       GHES_TOKEN: ${GHES_TOKEN:?Set GHES_TOKEN}
-      RUNNER_NAME: ${RUNNER_NAME:-runner}
+      ISSUE_STAGE_NAME: ${ISSUE_STAGE_NAME:-runner}
     volumes:
       - ./config:/etc/issue-stage:ro
       - logs:/logs

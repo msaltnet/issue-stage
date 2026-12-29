@@ -80,6 +80,10 @@ sys.exit(1 if code else 0)
 """
 
 
+class Moved(Exception):
+    """The branch changed after we read it. Look again instead of working on an old commit."""
+
+
 class JobFailed(Exception):
     """The command ran and failed."""
     def __init__(self, code, log):
@@ -186,7 +190,8 @@ class Workspace(Git):
 
     def fetch(self, ref, expected, *options):
         self.git("fetch", "--no-tags", *options, self.origin, "refs/heads/" + ref, auth=True)
-        require(self.git("rev-parse", "FETCH_HEAD").decode().strip() == expected, "remote moved")
+        if self.git("rev-parse", "FETCH_HEAD").decode().strip() != expected:
+            raise Moved(ref)
 
     def checkout(self, ref, expected, *, full=False):
         self.root.mkdir()

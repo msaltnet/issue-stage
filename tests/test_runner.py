@@ -320,5 +320,8 @@ class Command(Base):
         command = [sys.executable, "-m", "issue_stage.runner"]
         out = subprocess.check_output(command + ["status", "--log-dir", self.root / "none"])
         self.assertEqual(json.loads(out), [])
+        # GitHub Actions sets RUNNER_NAME to text with spaces, which must not become our alias.
+        env = dict(os.environ, RUNNER_NAME="GitHub Actions 1")
+        subprocess.run(command + ["status", "--log-dir", self.root / "none"], env=env, check=True, stdout=subprocess.DEVNULL)
         run = subprocess.run(command + ["start", "--config", self.root / "missing.json"], capture_output=True, text=True)
         self.assertEqual((run.returncode, json.loads(run.stdout)["status"]), (2, "STOP"))

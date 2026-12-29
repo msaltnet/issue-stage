@@ -16,7 +16,7 @@ from .labels import (APPROVED, AUTO_APPROVED, AUTO_MERGE, BLOCKED, CHECKED, DONE
                      NEEDS_REVIEW, PLANNED, STOPS, VERIFYING, WAITING, WORKING, contract, names, satisfied)
 from .config import READY
 from .records import parse, plain, render
-from .workspace import JobFailed, Workspace, prompt_version
+from .workspace import JobFailed, Moved, Workspace, prompt_version
 from ..concurrent import VERIFIERS
 from ..quality import FANOUT
 from ..recovery import digest
@@ -399,7 +399,7 @@ class Task:
                 if d.action == "finish":
                     return d
             raise Unsettled()
-        except Unsettled:
+        except (Unsettled, Moved):
             return Decision(None, status="SETTLING")
         finally:
             self.lease.release()
@@ -561,6 +561,10 @@ class Task:
             workspace = self.workspace(f, temp, run)
             workspace.preflight()
             data = dict(self.details(f), feedback=self.feedback(f, d), conflicts=[])
+            # Everything that can fail for outside reasons comes before the attempt is counted.
+            workspace.checkout(self.branch if f.head else self.base, f.head or f.base, full=conflict)
+            if conflict:
+                data["conflicts"] = workspace.merge(self.base, f.base)
             self.confirm(f)
             moved = f" 계획 이후 `{self.base}`가 바뀌어 `{f.base}`에서 시작합니다." if f.moved and not f.head else ""
             self.comment(self.number, dict(type="start", run=run, budget=d.budget, attempt=d.attempt,
@@ -569,9 +573,6 @@ class Task:
                                            prompts=prompt_version()),
                          f"구현을 시작했습니다. {self.policy['max_attempts']}회 중 {d.attempt}번째 시도입니다. "
                          f"러너 `{self.ctx.journal.name}`, 실행 `{run}`{moved and '.' + moved}")
-            workspace.checkout(self.branch if f.head else self.base, f.head or f.base, full=conflict)
-            if conflict:
-                data["conflicts"] = workspace.merge(self.base, f.base)
             candidate = workspace.implement(d.kind, data, f.contract["files"],
                                             f"Issue #{self.number}: apply approved change\n\n{TRAILER}{run}",
                                             data["conflicts"])

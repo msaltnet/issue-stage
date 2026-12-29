@@ -247,7 +247,7 @@ if __name__ == "__main__":
                              "work: used by start")
     parser.add_argument("--config", type=Path, default=Path("runner.json"))
     parser.add_argument("--log-dir", type=Path, default=Path(".runner-logs"))
-    parser.add_argument("--name", default=os.getenv("RUNNER_NAME", "runner"),
+    parser.add_argument("--name", default=os.getenv("ISSUE_STAGE_NAME", "runner"),
                         help="alias shown in GitHub comments and used as the log folder")
     parser.add_argument("--session", default=secrets.token_hex(8), help=argparse.SUPPRESS)
     parser.add_argument("--pulse-fd", type=int, help=argparse.SUPPRESS)

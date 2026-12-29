@@ -5,7 +5,7 @@ import socket
 from unittest.mock import patch
 
 from fake_github import BODY, Crash, Fixture
-from issue_stage.runner import claims, engine
+from issue_stage.runner import claims, engine, workspace
 from issue_stage.runner.__main__ import poll
 
 SHARDS = 4
@@ -110,6 +110,20 @@ class Recovery(Fixture):
             self.assertEqual(self.cycle(), "HOLD")
         self.assertFalse(self.hub.said("start") or self.hub.said("plan"))
         self.assertEqual(self.cycle(), "DONE")
+
+    def test_base_moving_before_the_checkout_costs_no_attempt(self):
+        real, moved = workspace.Workspace.fetch, []
+
+        def fetch(tool, branch, *args):
+            if self.hub.kinds() == ["plan"] and not moved:
+                moved.append(self.hub.commit("main", {"src/other.py": "merged by another runner\n"}))
+            return real(tool, branch, *args)
+        with patch.object(workspace.Workspace, "fetch", fetch):
+            self.assertEqual(self.cycle(), "SETTLING")
+        self.assertTrue(moved)
+        self.assertEqual(self.hub.said("start"), [])
+        self.assertEqual(self.cycle(), "DONE")
+        self.assertEqual(len(self.hub.said("start")), 1)
 
     def test_stop_and_edits_during_a_job_prevent_the_push(self):
         actions = (lambda: self.hub.label(number, "human:stop"),
