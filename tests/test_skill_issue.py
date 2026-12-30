@@ -39,3 +39,20 @@ class Skill(unittest.TestCase):
         # Registering and approving are two separate questions.
         self.assertLess(text.index("gh issue create"), text.index("gh issue edit"))
         self.assertRegex(text, r"비밀|토큰")
+
+    def test_commands_are_safe(self):
+        # A bash block holds one command per line, apart from comments.
+        text = "".join(path.read_text() for path in sorted(ROOT.glob("*.md")))
+        lines = [line for block in text.split("```bash\n")[1:] for line in block.split("```")[0].splitlines()]
+        create = [line for line in lines if "gh issue create" in line]
+        self.assertEqual(len(create), 1)
+        self.assertNotRegex(create[0], r"--label|\s-l\b")
+        self.assertIn(f'--add-label "{labels.MISSION},{READY}"', text)
+        self.assertNotRegex(text, rf'--add-label "?{labels.MISSION}"?\s')
+        api = [line for line in lines if "gh api" in line]
+        self.assertTrue(api)
+        for line in api:
+            self.assertIn("--hostname", line)
+        for line in lines:
+            if "title=" in line or "--title" in line:
+                self.assertIn('"$(cat ', line)
