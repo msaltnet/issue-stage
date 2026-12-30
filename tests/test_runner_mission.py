@@ -610,6 +610,62 @@ class Children(Case):
         self.assertEqual(self.cycle(50), "RELEASED")
         self.assertEqual((len(self.hub.jobs), self.hub.comments[50]), (jobs, []))
 
+    def test_child_without_its_label_is_no_regular_issue_or_mission(self):
+        real = runner.discover
+        for started in (False, True):
+            for extra in ([], ["human:mission"]):
+                with self.subTest(started=started, extra=extra):
+                    self.doCleanups()
+                    self.setUp()
+                    self.hub.commit("issue-stage/12", {"README.md": "from the Mission\n"})
+                    if started:
+                        self.hub.verdicts = [dict(verdict="pass", needs_human=True, reason="unsure", findings=[])]
+                        self.assertEqual(self.settle(13), "NEEDS_REVIEW")
+                        # The dangerous moment is after the push and before the PR.
+                        self.hub.pulls.clear()
+                        self.hub.comments[900].clear()
+                    self.hub.unlabel(13, "agent:delegated")
+                    for name in ["human:ready", "human:approved", *extra]:
+                        self.hub.label(13, name)
+                    refs = [self.hub.ref(f"refs/heads/{name}") for name in ("main", "issue-stage/13")]
+                    jobs = len(self.hub.jobs)
+                    # The Mission would go on without this child. Only the child matters here.
+                    with patch.object(runner, "discover", lambda ctx, project: {
+                            number: issue for number, issue in real(ctx, project).items() if number != "12"}):
+                        self.assertEqual(self.settle(13), "BLOCKED")
+                        self.assertEqual(self.records("blocked", 13)[-1]["reason"], "child_changed")
+                        self.assertEqual((len(self.hub.jobs), self.hub.pulls), (jobs, {}))
+                        self.assertEqual([self.hub.ref(f"refs/heads/{name}") for name in ("main", "issue-stage/13")],
+                                         refs)
+                        self.hub.label(13, "agent:delegated")
+                        self.hub.unlabel(13, "agent:blocked")
+                        self.assertEqual(self.settle(13), "DONE")
+                    self.assertEqual(self.hub.pulls[900]["base"], "issue-stage/12")
+                    self.assertEqual(self.hub.ref("refs/heads/main"), refs[0])
+
+    def test_marker_in_an_issue_a_person_wrote_means_nothing(self):
+        self.hub.issue(50, self.hub.issues[13]["body"])
+        self.assertEqual(self.settle(50), "DONE")
+        self.assertEqual([p["base"] for p in self.hub.pulls.values() if p["ref"] == "issue-stage/50"], ["main"])
+
+    def test_marker_that_names_a_pull_request_names_no_mission(self):
+        self.assertEqual(self.cycle(13), "DONE")
+        self.hub.issue(50, self.hub.issues[13]["body"].replace(":12:", ":900:"))
+        self.hub.label(50, "agent:delegated")
+        self.assertEqual(self.cycle(50), "RELEASED")
+        self.assertEqual(self.hub.comments[50], [])
+
+    def test_unreadable_mission_is_an_error_and_a_missing_one_is_not(self):
+        real = self.hub.route
+        for code, status in ((500, "HOLD"), (403, "HOLD"), (404, "RELEASED"), (410, "RELEASED")):
+            def route(method, path, payload):
+                if path == "example/atlas/issues/12":
+                    self.hub.fail(code)
+                return real(method, path, payload)
+            self.hub.route = route
+            self.assertEqual(self.cycle(13), status)
+        self.assertEqual((self.hub.comments[13], self.hub.pulls), ([], {}))
+
     def test_touched_record_is_no_authority(self):
         [comment] = self.hub.said("child", 12)
         comment["updated_at"] = self.hub.stamp()

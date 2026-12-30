@@ -60,6 +60,9 @@ class MissionHub(Hub):
                     and i["updated_at"] >= query.get("since", "")]
         if parts and int(parts[0]) not in self.issues and int(parts[0]) not in self.pulls:
             self.fail(404)
+        if len(parts) == 1 and int(parts[0]) in self.pulls:
+            # GitHub serves a pull request as an Issue too.
+            return dict(number=int(parts[0]), title="", body="", state="open", labels=[], pull_request={})
         result = super().issue_route(method, parts, query, payload)
         if method in ("POST", "PATCH") and int(parts[0]) in self.issues:
             self.touch(int(parts[0]))

@@ -61,6 +61,10 @@ class Unsettled(Exception):
     """GitHub is changing under us. Look again next cycle without calling it an error."""
 
 
+class NotAnIssue(InvalidSnapshot):
+    """The number belongs to a pull request."""
+
+
 class Stop(Exception):
     """Finish this turn with the given status."""
 
@@ -92,14 +96,19 @@ class Facts:
     def __init__(self, task, linked=True):
         self.task, self.api = task, task.api
         self.issue = self.api(task.path)
-        require("pull_request" not in self.issue and str(self.issue["number"]) == task.number, "issue")
+        if "pull_request" in self.issue:
+            raise NotAnIssue("issue")
+        require(str(self.issue["number"]) == task.number, "issue")
         self.labels = names(self.issue)
         self.stopped = not self.labels.isdisjoint(STOPS)
         self.revision = revision(self.issue)
         self.claimed = lineage(self.issue, self.labels)
         self.link = self.claimed if linked else None
+        # Our own child without its label. It was written for a Mission, so human:ready cannot turn it into other work.
+        self.stray = bool(not self.claimed and mission.link(self.issue)
+                          and (self.issue.get("user") or {}).get("login", "").lower() == task.bot.lower())
         # A child never hands out work itself, whichever way it is read.
-        self.mission = MISSION in self.labels and not self.claimed
+        self.mission = MISSION in self.labels and not self.claimed and not self.stray
         task.parent = self.link[0] if self.link else None
         task.base = "issue-stage/" + task.parent if self.link else task.project["base"]
         self.assigned = self.issue["state"] == "open" and bool(self.entry if self.link else READY in self.labels)
@@ -114,6 +123,8 @@ class Facts:
         """The Mission's own record of this very Issue. Raises Unsettled while the Mission is still registering."""
         try:
             rows = self.parent.children
+        except NotAnIssue:
+            return None
         except HTTPError as error:
             if error.code not in (404, 410):
                 raise
@@ -380,6 +391,8 @@ class Task:
             task = f.contract = contract(f.issue, self.policy)
         except InvalidSnapshot as error:
             return Decision(BLOCKED, "block", reason="contract", detail=str(error))
+        if f.stray:
+            raise Stop("child_changed")
         if f.mission:
             return self.steer(f, task)
         if f.link and (f.entry["record"]["revision"] != f.revision
