@@ -133,13 +133,7 @@ Claude Code:
 mkdir -p ~/.claude/skills && cp -r skills/issue-stage-issue ~/.claude/skills/
 ```
 
-OpenCode:
-
-```bash
-mkdir -p ~/.agents/skills && cp -r skills/issue-stage-issue ~/.agents/skills/
-```
-
-Codex:
+OpenCode와 Codex:
 
 ```bash
 mkdir -p ~/.agents/skills && cp -r skills/issue-stage-issue ~/.agents/skills/
@@ -161,7 +155,7 @@ issue-stage-issue 스킬로 "검색 결과를 CSV로 내려받게 해 줘"를 �
 
 ### 확인한 범위
 
-새 에이전트에게 스킬을 주고 연습용 저장소와 가짜 `gh`로 일반 Issue 작성, Mission Issue 작성, 승인된 Issue 수정을 시험했습니다. **이 스킬로 실제 GHES에 Issue를 등록해 본 적은 아직 없습니다.**
+새 에이전트에게 스킬을 주고 연습용 저장소와 가짜 `gh`로 일반 Issue 작성, Mission Issue 작성, 승인된 Issue 수정을 시험했습니다. 승인된 Issue 수정 안내는 시험 뒤에 다듬었습니다. 중지·대기·차단된 Issue의 재개와, 도구별 설치 뒤 스킬이 자동으로 인식되는지는 시험하지 않았습니다. **이 스킬로 실제 GHES에 Issue를 등록해 본 적은 아직 없습니다.**
 
 ## 6. 러너 없이 운영하기
 
