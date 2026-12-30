@@ -41,7 +41,8 @@ class Words(unittest.TestCase):
                answer(dict(CHILD, files=FILES * 2)), answer(dict(CHILD, files="src/item.py")),
                answer(dict(CHILD, title=" ")), answer(dict(CHILD, goal="")), answer(dict(CHILD, acceptance=[])),
                answer(dict(CHILD, acceptance=[""])), answer(dict(CHILD, acceptance=["x"] * 11)),
-               answer(dict(CHILD, goal="## Scope")), answer(*[CHILD] * 11), answer("child")]
+               answer(dict(CHILD, goal="## Scope")), answer(dict(CHILD, goal="bad \ud83d goal")),
+               answer(*[CHILD] * 11), answer("child")]
         for row in bad:
             self.assertIsNone(mission.proposal(row, FILES, False), row)
         # Someone asked for changes, so "complete" is not an answer.

@@ -29,6 +29,11 @@ def _line(text, limit):
     """Model text on one line, so it cannot add a heading, a criterion or a record."""
     if type(text) is not str:
         return ""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        # A lone surrogate from a JSON escape. GitHub could not store it as recorded.
+        return ""
     return plain(" ".join(text.split()), limit).strip()
 
 
