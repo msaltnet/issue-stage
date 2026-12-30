@@ -275,8 +275,9 @@ class Facts:
 
     @cached_property
     def failures(self):
-        """Integration checks that failed on this very head. It stays broken until a commit replaces it."""
-        rows = [row for row in self.of("checks") if row["head"] == self.head] if self.mission else []
+        """Integration checks that failed on this very head. Lifting a block asks to check it again."""
+        rows = [row for row in self.of("checks") if row["head"] == self.head
+                and row["unblock"] == self.unblock] if self.mission else []
         return rows[-1]["failed"] if rows else []
 
     @cached_property
@@ -516,7 +517,8 @@ class Task:
             return rework("rework", f.requested)
         if f.comparison["behind_by"]:
             return Decision(VERIFYING, "sync", extras=extras, implement=rework)
-        if not f.posted("pending", "checks passed"):
+        # A Mission gets here with a failed head only to try it again, whatever passed before.
+        if not f.posted("pending", "checks passed") or f.mission and f.latest("failure", "checks failed"):
             return Decision(VERIFYING, "check", extras=extras)
         if not f.verdict:
             return Decision(VERIFYING, "review", extras=extras)
@@ -905,7 +907,7 @@ class Task:
         if not f.mission:
             return self.failed(f, checks, f.head)
         failed = [gate for gate in FANOUT if checks[gate] != "PASS"]
-        self.comment(self.number, dict(type="checks", head=f.head, failed=failed),
+        self.comment(self.number, dict(type="checks", head=f.head, failed=failed, unblock=f.unblock),
                      f"통합 검사를 통과하지 못했습니다. 실패: {', '.join(failed)}. 수정 작업을 정합니다.\n\n"
                      f"- 대상 커밋: `{f.head}`")
 

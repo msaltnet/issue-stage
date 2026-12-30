@@ -960,3 +960,23 @@ class Repair(Case):
         self.hub.unlabel(12, "agent:blocked")
         self.assertEqual(self.settle(12), "NEEDS_REVIEW")
         self.assertEqual(self.asked()[4:], [[]])
+
+    def test_lifting_the_block_checks_the_same_head_again(self):
+        self.hub.delegations = [propose()]
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+        head = self.hub.ref("refs/heads/issue-stage/12")
+        self.hub.review("APPROVED", number=901)
+        self.hub.failing = {"ut"}
+        self.assertEqual(self.settle(12), "BLOCKED")
+        # Without the approval only the failure itself can ask for another check.
+        self.hub.review("DISMISSED", number=901)
+        self.hub.unlabel(12, "agent:blocked")
+        self.assertEqual(self.settle(12), "BLOCKED")
+        self.assertEqual([row["head"] for row in self.records("checks")], [head, head])
+        self.assertEqual(self.asked()[2:], [["통합 검사 실패: ut"]] * 2)
+        self.hub.failing = set()
+        self.hub.unlabel(12, "agent:blocked")
+        jobs = len(self.hub.jobs)
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.assertEqual(sorted(self.hub.kinds()[jobs:]), ["docs", "e2e", "ut"])
+        self.assertEqual((self.hub.ref("refs/heads/issue-stage/12"), self.children()), (head, [13]))
