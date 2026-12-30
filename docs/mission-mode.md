@@ -6,7 +6,7 @@ This document says what a Mission may do and when it is done. To use one, read t
 
 ## What a Mission is
 
-A Mission is a regular Issue that also carries `human:mission`. A regular Issue is solved by one pull request. For a Mission, the agent creates **child Issues**, each child runs in Issue Mode, and the results are collected on the Mission's own branch, `issue-stage/<Mission number>`. A person reviews and merges the combined result.
+A Mission is a regular Issue that also carries `human:mission`. A regular Issue is solved by one pull request. For a Mission, the agent proposes **child Issues** and the runner validates and creates them. The agent never registers one itself. Each child runs in Issue Mode, and the results are collected on the Mission's own branch, `issue-stage/<Mission number>`. A person reviews and merges the combined result.
 
 One Mission covers one repository. A child cannot become a Mission.
 
@@ -61,12 +61,12 @@ If the Mission does not qualify, the child is suspended. If the child itself was
 
 A child is planned and reviewed against its own text and the Mission's. When the Mission text changes, open children are planned and reviewed again. A sensitive change needs a person unless the Mission text explicitly asks for it; [the label guide](label-approval.md#하위-issue) lists the difference from a regular Issue.
 
-A child PR may be merged automatically into the **Mission branch** under the [delegated merge rules](quality-gates.md#위임된-병합). It never targets the base branch.
+A child PR may be merged automatically into the **Mission branch** under the [delegated merge rules](quality-gates.md#위임된-병합). Otherwise [a person merges it](label-approval.md#하위-issue), and the Mission waits until then. It never targets the base branch.
 
 ## Stop, resume and restart
 
 - `human:stop` on the Mission stops it and all its children. On a child, it stops that child, and an approver must approve the child again.
-- `agent:blocked` on the Mission stops new children only.
+- `agent:blocked` on the Mission stops later delegations only. Open children continue, and a delegation already running still creates its children.
 - Child records, open children and the Mission branch are kept across a stop, an edit or a new approval. Whether they may continue is always judged by the Mission's current state.
 - All state is on GitHub. A restarted runner reads it again and continues. A record whose Issue was never created is ignored, and the agent decides again.
 

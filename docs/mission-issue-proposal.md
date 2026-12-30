@@ -200,7 +200,7 @@ Mission의 기준은 "에이전트가 사람에게 되묻지 않고 분해할 �
 
 | 문서 | 현재 | 변경 후 |
 | --- | --- | --- |
-| `AGENTS.md`, [Mission 계약](mission-mode.md), [품질 게이트](quality-gates.md) | Director가 PRD·TRD와 하위 Issue 목록을 승인해야 하위 구현을 허용 | 승인자가 구체화된 Mission Issue에 `human:ready`와 `human:mission`을 붙이는 것이 Design Gate. 하위 Issue는 그 범위 안에서 에이전트가 만든다 |
+| `AGENTS.md`, [Mission 계약](mission-mode.md), [품질 게이트](quality-gates.md) | Director가 PRD·TRD와 하위 Issue 목록을 승인해야 하위 구현을 허용 | 승인자가 구체화된 Mission Issue에 `human:ready`와 `human:mission`을 붙이는 것이 Design Gate. 하위 Issue는 그 범위 안에서 에이전트가 제안하고 러너가 검증해 만든다 |
 | [Mission 계약](mission-mode.md), [로드맵](roadmap.md) | 무승인 새 Task 0 | Mission Scope·`max_children` 밖의 새 Task 0 |
 | [Mission 계약](mission-mode.md) | 통합 방식은 Mission마다 선택 | Mission Issue의 작업 브랜치로 고정 |
 | [라벨 안내](label-approval.md), [동작 안내](how-it-works.md) | Mission 전용 라벨 없음, 사람이 순서 관리 | `human:mission`, `agent:delegated`, `max_children` 설명 |
@@ -242,7 +242,7 @@ Mission의 기준은 "에이전트가 사람에게 되묻지 않고 분해할 �
 
 ## 검증 범위와 한계
 
-- Mission은 가상 GitHub와 실제 Git으로만 검증했습니다. **실제 GHES와 모델에서는 확인하지 않았습니다.** 수락 조건 8의 강제 종료 시험은 수정 흐름을 일부 지점에서만 다룹니다. 자세한 범위와 알려진 한계는 [러너 안내](ghes-runner.md#6-검증-범위)에 있습니다.
+- Mission은 가상 GitHub와 실제 Git으로만 검증했습니다. **실제 GHES와 모델에서는 확인하지 않았습니다.** 수락 조건 8은 일부만 시험했습니다. 하위 Issue의 실행과 수정 흐름은 일부 지점에서만, 마지막 리뷰 이후의 쓰기는 전혀 강제 종료하지 않았습니다. 자세한 범위와 알려진 한계는 [러너 안내](ghes-runner.md#6-검증-범위)에 있습니다.
 - 에이전트의 분해 품질은 자동 시험으로 보증하지 못합니다. 첫 사용은 비민감 샘플 저장소에서 `max_children`을 작게 두고 시작하기를 권합니다.
 - 프로젝트의 `allowed_files`에 테스트 파일을 넣지 않는 현재 정책에서는 Mission도 새 테스트를 추가하지 못합니다. Mission 완료 조건은 이미 있는 고정 검사로 확인할 수 있어야 합니다.
 - 스킬의 대화 품질은 예시 본문의 양식 일치만 자동으로 확인합니다.

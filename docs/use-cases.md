@@ -38,8 +38,8 @@ Example: "Users can download their search results as a CSV file."
 1. **Write the Mission Issue**: use the [Mission template](../templates/mission.md). Goal, the files the whole Mission may change, ACs for the combined result, non-goals and design decisions. Clarify until an agent could split the work without asking back.
 2. **Design Gate**: a registered approver adds `human:mission` and `human:ready` to that Issue. Without this no child Issue is created. A later change to the text needs a new approval.
 3. **Plan**: the agent outlines how it would split the work and decides whether an approver must confirm the plan first.
-4. **Child Issues**: the agent creates only work that can start now, inside the Mission Scope and the operator's `max_children`. Each child runs in Issue Mode and merges into the Mission branch, not into the base branch. When all are closed, the agent looks at the merged code and decides what is next.
-5. **Questions**: a child that needs a person waits with `agent:planned` or `agent:needs-review`, and the Mission waits with it.
+4. **Child Issues**: the agent proposes only work that can start now, and the runner validates and creates it inside the Mission Scope and the operator's `max_children`. Each child runs in Issue Mode and merges into the Mission branch, not into the base branch. When all are closed, the agent looks at the merged code and decides what is next.
+5. **Questions**: a child that needs a person waits with `agent:planned`, `agent:needs-review`, or `agent:checked` when [a person has to merge it](label-approval.md#하위-issue). The Mission waits with it.
 6. **Integrate and verify**: passing children are not enough. UT/E2E/Docs and an agent review run again on the **combined SHA**. Failures and requested changes become new child Issues. A new SHA invalidates the earlier results.
 7. **Final decision**: the configured reviewer approves the exact combined SHA and a person merges it. The runner never merges this PR, whatever `auto_merge` says. Only then Mission → Done. Deployment is a separate human decision.
 

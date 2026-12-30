@@ -21,7 +21,7 @@ cp deploy/ghes/runner.example.json deploy/ghes/config/runner.json
 - runner.publish 기본값은 false다. JSON은 추가 패키지 없이 읽는다. 호스트에서 YAML을 쓰려면 PyYAML이 필요하다. 배포 이미지는 JSON을 기준으로 한다.
 - PAT는 비밀 저장소에서 GHES_TOKEN 환경변수로 주입한다. 셸 명령행, JSON, Git URL에 토큰을 쓰지 않는다.
 
-**봇 계정은 러너만 쓴다.** 러너는 봇이 작성한 Issue를 모두 자신이 만든 하위 Issue로 보고, 확인되지 않는 것은 실행하지 않는다. 일반 Issue는 사람 계정으로 등록한다. `github.bot`을 바꾸면 이전 계정이 남긴 기록과 하위 Issue를 인정하지 않으므로, 진행 중인 Mission을 마친 뒤 바꾼다.
+**봇 계정은 러너만 쓴다.** 러너는 봇이 작성한 Issue를 모두 자신이 만든 하위 Issue로 보고, 확인되지 않는 것은 실행하지 않는다. 일반 Issue는 사람 계정으로 등록한다. `github.bot`을 바꾸면 이전 계정이 남긴 기록, PR, 하위 Issue를 인정하지 않아 일반 Issue도 이어 가지 못한다. 진행 중인 Issue와 Mission을 모두 마친 뒤 바꾼다.
 
 봇에는 지정한 저장소에만 다음 권한을 준다.
 
@@ -146,7 +146,7 @@ python3 -m unittest discover -s tests -p 'test_runner*.py' -v
 PYTHONPATH=. python3 deploy/ghes/smoke.py
 ```
 
-테스트는 가상 API 응답과 루프백 서버, 실제 Git, 로컬 Docker의 Python 대역을 사용한다. 전체 흐름의 모든 GitHub 쓰기 직전과 직후에 러너를 강제 종료하는 시험과 여러 러너의 동시 실행 시험을 포함한다. Mission은 가상 GitHub와 실제 Git으로 시험한다. 강제 종료 시험은 하위 Issue 하나를 마치고 병합까지 가는 흐름의 모든 쓰기와, 수정 흐름의 일부 지점을 다룬다. Docker 검증에는 로컬 python:3.12-slim 이미지가 필요하다.
+테스트는 가상 API 응답과 루프백 서버, 실제 Git, 로컬 Docker의 Python 대역을 사용한다. 일반 Issue 전체 흐름의 모든 GitHub 쓰기 직전과 직후에 러너를 강제 종료하는 시험과 여러 러너의 동시 실행 시험을 포함한다. Mission은 가상 GitHub와 실제 Git으로 시험한다. Mission의 강제 종료 시험은 시작부터 `agent:needs-review`까지 Mission 자신의 모든 쓰기 직전과 직후를 다루며, 이때 하위 Issue는 시험 코드가 대신 끝낸다. 하위 Issue의 실행과 수정 흐름은 일부 지점에서만 종료하고, 마지막 리뷰 이후의 쓰기는 다루지 않는다. Docker 검증에는 로컬 python:3.12-slim 이미지가 필요하다.
 
 Mission에는 알려진 한계가 두 가지 있다.
 

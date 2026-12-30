@@ -109,12 +109,12 @@ python3 -m issue_stage.runner status --log-dir .runner-logs
 
 ## 4. 여러 작업이 필요한 목표 맡기기
 
-PR 하나로 끝나지 않는 목표는 **Mission Issue**로 맡깁니다. 에이전트가 하위 Issue를 만들어 진행하고, 사람은 처음의 승인과 마지막 병합을 맡습니다. 먼저 일반 Issue 하나를 끝까지 진행해 보고 시작하세요.
+PR 하나로 끝나지 않는 목표는 **Mission Issue**로 맡깁니다. 에이전트가 하위 Issue를 만들어 진행하고, 사람은 처음의 승인과 마지막 병합, 그리고 도중에 요청받은 일을 맡습니다. 먼저 일반 Issue 하나를 끝까지 진행해 보고 시작하세요.
 
 1. 운영자가 프로젝트에 `max_children`을 [설정](label-approval.md#운영자-최초-설정)하고 `human:mission`과 `agent:delegated` 라벨을 만듭니다. 봇에는 Issue 생성 권한을 줍니다.
 2. 요청자가 [Mission 양식](../templates/mission.md)으로 Issue를 만듭니다. 전체 작업에 필요한 파일과 합친 결과의 완료 조건을 적습니다.
 3. 승인자가 `human:mission`을 붙이고 이어서 `human:ready`를 붙입니다.
-4. 하위 Issue에서 승인이나 리뷰를 요청하면 [2번](#2-ghes에서-첫-issue-진행하기)과 같은 방법으로 답합니다.
+4. 하위 Issue에서 승인이나 리뷰를 요청하면 [2번](#2-ghes에서-첫-issue-진행하기)과 같은 방법으로 답합니다. [사람이 병합해야 하는 하위 PR](label-approval.md#하위-issue)도 있습니다.
 5. Mission이 `agent:needs-review`가 되면 지정된 리뷰어가 합친 PR의 전체 변경을 확인합니다. Approve 뒤 `agent:checked`가 되면 사람이 병합합니다.
 
 [CSV 다운로드 예시](how-it-works.md#mission-하나가-완료되기까지)에서 전체 흐름을, [Mission Issue 안내](label-approval.md#mission-issue)에서 중지와 재개 방법을 확인하세요.

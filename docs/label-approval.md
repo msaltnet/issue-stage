@@ -114,7 +114,7 @@ GitHub Issue의 **`blocked by`** 관계를 따릅니다. 선행 Issue가 **완�
 | Mission의 라벨 | 진행 중인 일 | 사람이 할 일 |
 | --- | --- | --- |
 | `agent:planned` | 작업을 어떻게 나눌지 적은 계획이 승인을 기다립니다. | 승인자가 `human:approved`를 붙입니다. |
-| `agent:working` | 하위 Issue를 만들거나, 만든 하위 Issue가 모두 닫히기를 기다립니다. | 하위 Issue가 승인이나 리뷰를 요청하면 그곳에서 답합니다. |
+| `agent:working` | 하위 Issue를 만들거나, 만든 하위 Issue가 모두 닫히기를 기다립니다. | 하위 Issue가 승인, 리뷰나 [병합](#하위-issue)을 기다리면 그곳에서 처리합니다. |
 | `agent:verifying` | 하위 결과를 모은 PR을 검사하고 리뷰합니다. | 없음 |
 | `agent:needs-review` | 통합 결과가 리뷰를 기다립니다. | 지정된 리뷰어가 **전체 변경**을 확인하고 Approve나 Changes requested를 제출합니다. |
 | `agent:checked` | 승인된 커밋의 재검사가 끝났습니다. | 병합 담당자가 Draft를 해제하고 병합합니다. |
@@ -130,6 +130,8 @@ GitHub Issue의 **`blocked by`** 관계를 따릅니다. 선행 Issue가 **완�
 
 하위 Issue에는 `agent:delegated`가 붙고, 본문에 어느 Mission의 작업인지 적혀 있습니다. `human:ready`는 필요 없습니다. 각 하위 Issue는 이 문서의 일반 흐름대로 진행하며, PR은 기준 브랜치가 아니라 Mission의 작업 브랜치 `issue-stage/<Mission 번호>`로 병합합니다.
 
+**하위 Issue가 `agent:checked`인데 `agent:auto-merge`가 없으면 사람이 그 PR을 Mission 브랜치에 병합해야 합니다.** 사람이 리뷰한 PR이거나 프로젝트가 `auto_merge: false`인 경우입니다. 병합할 때까지 Mission은 기다립니다.
+
 **하위 Issue의 계획과 리뷰에서는 Mission 본문이 명시적으로 요구한 변경만으로 사람을 부르지 않습니다.** 예를 들어 Mission 본문에 공개 API 추가가 적혀 있으면 그것만으로는 묻지 않습니다. 본문에 없는 권한·개인정보·데이터 형식·공개 API·의존성·배포 변경이나, 모호하거나 테스트로 확인할 수 없는 작업은 그대로 사람에게 묻습니다. Mission 자신의 계획과 마지막 PR에는 일반 Issue의 기준을 씁니다. 전체 기준은 [하위 계획 지침](../issue_stage/runner/prompts/child-plan.md)과 [하위 리뷰 지침](../issue_stage/runner/prompts/child-review.md)에 있습니다.
 
 **하위 Issue의 제목, 본문, `agent:delegated` 라벨은 고치지 마세요.** 고치면 멈춥니다.
@@ -137,7 +139,7 @@ GitHub Issue의 **`blocked by`** 관계를 따릅니다. 선행 Issue가 **완�
 | 바뀐 것 | 결과 | 되돌리는 방법 |
 | --- | --- | --- |
 | 제목이나 보이는 본문 | `agent:blocked`가 됩니다. | 원래 내용으로 되돌리고 `agent:blocked`를 뗍니다. |
-| `agent:delegated` 라벨이나 본문의 숨은 첫 줄 | 진행이 멈추고 **Mission의 하위 Issue 수에서도 빠집니다.** Mission은 이 작업을 기다리지 않고 다음으로 넘어갑니다. | 라벨이나 첫 줄을 되돌리고, `agent:blocked`가 있으면 뗍니다. |
+| `agent:delegated` 라벨이나 본문의 숨은 첫 줄 | 진행이 멈추고 **Mission의 하위 Issue 수에서도 빠집니다.** Mission은 이 작업을 기다리지 않고 다음으로 넘어갑니다. | 먼저 Mission이 같은 작업을 새로 만들었는지 확인합니다. 만들지 않았으면 라벨이나 첫 줄을 되돌리고, `agent:blocked`가 있으면 뗍니다. |
 
 하위 Issue를 포기하려면 "계획 없음"으로 닫으세요. 에이전트가 그 사실을 보고 다른 방법을 정합니다. 되돌려도 다시 진행하지 않는 하위 Issue도 같은 방법으로 닫습니다.
 
@@ -145,7 +147,7 @@ GitHub Issue의 **`blocked by`** 관계를 따릅니다. 선행 Issue가 **완�
 
 ### 하위 Issue 한도
 
-`max_children`은 한 번의 승인으로 만들 수 있는 하위 Issue 수입니다. "계획 없음"으로 닫은 것도 셉니다. 한도를 다 쓰면 `agent:blocked`가 됩니다. **승인자가 `agent:blocked`를 떼거나 Mission을 다시 승인하면** 그때부터 새로 셉니다. 하위 Issue마다 구현 시도는 `max_attempts`를 따로 적용합니다.
+`max_children`은 한 번의 승인으로 만들 수 있는 하위 Issue 수입니다. "계획 없음"으로 닫은 것도 셉니다. 에이전트가 남은 수보다 많은 하위 Issue를 제안하면 아무것도 만들지 않고 `agent:blocked`가 됩니다. **승인자가 `agent:blocked`를 떼거나 Mission을 다시 승인하면** 그때부터 새로 셉니다. 하위 Issue마다 구현 시도는 `max_attempts`를 따로 적용합니다.
 
 ### 중지, 변경과 재개
 
@@ -153,7 +155,7 @@ GitHub Issue의 **`blocked by`** 관계를 따릅니다. 선행 Issue가 **완�
 | --- | --- | --- |
 | Mission 전체 멈추기 | Mission에 `human:stop`을 붙입니다. 하위 Issue도 모두 멈춥니다. | 라벨을 떼고 승인자가 Mission의 `human:ready`를 뗐다가 다시 붙입니다. 하위 Issue는 따로 승인하지 않아도 됩니다. |
 | 하위 Issue 하나만 멈추기 | 그 하위 Issue에 `human:stop`을 붙입니다. | 라벨을 뗍니다. 새 계획 댓글이 올라오면 승인자가 그 하위 Issue에 `human:approved`를 붙입니다. |
-| 새 하위 Issue만 막기 | Mission에 `agent:blocked`를 붙입니다. **이미 열린 하위 Issue는 계속 진행합니다.** | 라벨을 뗍니다. |
+| 다음 하위 Issue만 막기 | Mission에 `agent:blocked`를 붙입니다. **이미 열린 하위 Issue는 계속 진행하고**, 하위 Issue를 정하는 중이었다면 그 작업까지는 만들어집니다. 바로 멈추려면 `human:stop`을 쓰세요. | 라벨을 뗍니다. |
 | Mission 본문 고치기 | 새 승인을 받을 때까지 하위 Issue도 멈춥니다. | 승인자가 새 계획에 `human:approved`를 붙입니다. 열린 하위 Issue는 계획과 리뷰를 다시 받습니다. |
 | Mission으로 진행하지 않기 | `human:mission`을 뗍니다. 하위 Issue가 멈추고 Mission도 `agent:blocked`가 됩니다. 하위 Issue를 만들기 전이라면 일반 Issue로 계획을 다시 세웁니다. | 승인자가 `human:mission`을 다시 붙이고 `agent:blocked`를 뗍니다. |
 
@@ -207,7 +209,7 @@ done
 | 검사 실패 | 댓글에서 실패한 검사를 확인합니다. 첫 구현에서 실패한 변경은 push하지 않으며, 검사 출력은 러너의 로그 파일에 있습니다. |
 | 시도 한도 소진 | 승인자가 범위와 원인을 확인하고 계속할지 정합니다. |
 | 같은 단계에서 반복 중단 | 운영자가 러너 로그를 확인합니다. |
-| 병합하지 않고 닫은 PR | 닫은 PR은 거절로 보고 멈춥니다. 이어서 하려면 PR을 다시 열고, 처음부터 하려면 작업 브랜치를 삭제한 뒤 라벨을 뗍니다. |
+| 병합하지 않고 닫은 PR | 닫은 PR은 거절로 보고 멈춥니다. 이어서 하려면 PR을 다시 열고, 처음부터 하려면 작업 브랜치를 삭제한 뒤 라벨을 뗍니다. Mission의 작업 브랜치를 삭제하면 **병합된 하위 결과가 모두 사라지고**, 그 하위 Issue는 닫힌 채로 남습니다. |
 | 충돌이나 허용 범위 밖의 변경 | 담당자가 작업 브랜치를 정리하거나 승인자가 범위를 다시 정합니다. |
 | 선행 Issue 문제 | 담당자가 `blocked by` 관계를 고칩니다. |
 
@@ -217,12 +219,13 @@ Mission과 하위 Issue에서는 다음 이유로도 멈춥니다.
 | --- | --- |
 | 승인자가 아닌 사람이 `human:mission`을 붙임 | 등록된 승인자가 뗐다가 다시 붙입니다. |
 | 프로젝트가 Mission을 허용하지 않음 | 운영자가 `max_children`을 설정합니다. |
-| 하위 Issue 한도 소진 | 승인자가 진행 상황을 확인하고, 계속하려면 직접 라벨을 뗍니다. 다른 사람이 떼면 한도가 새로 시작하지 않습니다. |
+| 하위 Issue 한도 초과 | 승인자가 진행 상황을 확인하고, 계속하려면 직접 라벨을 뗍니다. 다른 사람이 떼면 한도가 새로 시작하지 않습니다. |
 | 다음 작업을 정하지 못했거나 승인 범위를 벗어난 작업을 제안함 | 댓글의 이유를 보고 Mission 본문의 Scope와 완료 조건을 고칩니다. 본문을 고쳤다면 새 승인도 필요합니다. |
 | 하위 Issue를 만들지 못함 | 운영자가 [봇의 Issue 생성 권한](ghes-runner.md#1-먼저-읽기-전용으로-연결하기)을 확인합니다. |
 | Mission 브랜치와 기준 브랜치의 충돌 | 담당자가 `issue-stage/<Mission 번호>` 브랜치에서 충돌을 해결해 push합니다. |
 | 하위 Issue가 승인된 내용과 다름 | 바뀐 [제목·본문·라벨](#하위-issue)을 되돌리거나 그 Issue를 "계획 없음"으로 닫습니다. Mission의 Scope를 줄여 생긴 문제라면 Scope를 되돌려도 됩니다. 봇 계정으로 직접 등록한 Issue라면 사람 계정으로 다시 등록합니다. |
 | `human:mission`을 뗀 뒤 "러너가 만들지 않은 커밋"으로 멈춤 | Mission을 계속하려면 승인자가 `human:mission`을 다시 붙입니다. |
+| 이미 작업 브랜치가 있는 일반 Issue에 `human:mission`을 붙여 같은 이유로 멈춤 | 일반 Issue로 계속하려면 `human:mission`을 뗍니다. Mission으로 새로 시작하려면 작업 브랜치를 삭제합니다. 그 브랜치의 변경은 사라집니다. |
 
 통합 검사가 실패한 Mission에서 `agent:blocked`를 떼면 같은 커밋을 다시 검사합니다. 검사 환경 문제였다면 환경을 고친 뒤 떼면 됩니다.
 
