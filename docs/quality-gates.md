@@ -30,17 +30,17 @@
 
 **Issue Mode의 Verified는 개별 Issue 후보에 대한 검증이고, Mission Mode의 Verified는 전체 통합 후보에 대한 검증이다.** 개별 Child Issue의 검증 완료만으로 Mission의 제품 목표 달성을 주장할 수 없다.
 
-Mission에서는 **설계 시작 전에** 유저 시나리오·PRD/TRD·보안·인터페이스·Child Issue 계획과 범위를 검토하고, 독립 설계 리뷰 후 **Director가 해당 설계 버전을 승인**해야 구현 가능하다. 승인된 계획 밖의 새 Child Issue나 Scope 증대는 구현 전에 다시 승인받는다.
+설계 승인의 대상은 **Mission Issue 자체**다. 등록된 승인자가 목표·Scope·완료 조건·제외 범위·설계 결정을 확인하고 `human:ready`와 `human:mission`을 붙여야 하위 작업을 시작할 수 있다. **Mission Scope·`max_children` 밖**의 새 Child Issue나 Scope 증대는 구현 전에 다시 승인받는다. 본문을 고친 경우에도 새 승인이 필요하다.
 
 최종 Mission 게이트는 다음을 모두 확인한다.
 
-1. 승인된 Design/Plan revision과 모든 필수 Child Issue의 완료 근거 및 의존성·통합 관계가 최신이다.
+1. 현재 Mission Issue 본문이 승인된 상태이고, 열린 Child Issue가 없으며, 통합 브랜치가 최신 기준 브랜치를 포함한다.
 2. 최종 통합 후보의 **동일 Commit SHA**에서 Mission의 제품 수준 AC 각각에 실제 테스트/증거가 연결된다.
 3. 통합된 제품의 **UT PASS, E2E PASS, Doc PASS**와 **독립 통합 리뷰 PASS**, 필수 CI 및 보안/회귀 Checks PASS가 같은 SHA에 유효하다.
-4. Protected branch로의 실제 병합은 **해당 버전을 승인한 사람의 별도 결정** 후에만 수행하며, 병합되기 전 Mission은 Done이 아니다.
+4. 기준 브랜치로의 실제 병합은 **해당 버전을 승인한 사람의 별도 결정** 후에만 수행하며, 병합되기 전 Mission은 Done이 아니다.
 5. 새 Commit으로 통합 SHA가 달라지면 이전 최종 통합 QA를 PASS로 재사용하지 않는다.
 
-**Mission Verified ≠ Child Issues Verified 전체 합계.** 자원/시간·선행 작업·환경 문제로 통합이 불가능하면 Blocked나 Needs Input으로 남기고 정확한 위험을 기록한다.
+**Mission Verified ≠ Child Issues Verified 전체 합계.** 러너는 통합 SHA의 UT·E2E·Docs와 에이전트 리뷰, 변경 범위를 확인한다. 완료 조건별 증거와 저장소의 필수 CI는 리뷰어와 병합 담당자가 PR에서 확인한다. 통합을 진행할 수 없으면 `agent:blocked`와 이유를 남긴다.
 
 [Mission Mode](mission-mode.md) · [두 사용 시나리오](use-cases.md)
 

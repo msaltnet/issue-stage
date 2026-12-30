@@ -12,7 +12,7 @@ GitHub Enterprise Server(GHES)에서는 사내 Linux 호스트에 **폴링 러�
 | --- | --- | --- |
 | 동작과 결과를 먼저 보기 | [로컬 데모](docs/getting-started.md#1-로컬에서-결과-확인하기) | Linux, Git, Python 3.11 이상 |
 | Issue 상태별로 다음 담당자와 할 일 확인 | [라벨과 상태 전이 가이드](docs/label-approval.md) | 프로젝트별 승인자와 허용 파일 최초 설정 |
-| 여러 Issue로 하나의 제품 목표 달성하기 | [Mission 단계와 역할별 예시](docs/how-it-works.md#mission-하나가-완료되기까지) | [상위 Issue 양식](templates/mission.md)으로 수동 관리 |
+| 여러 Issue로 하나의 제품 목표 달성하기 | [Mission 단계와 역할별 예시](docs/how-it-works.md#mission-하나가-완료되기까지) · [Issue 양식](templates/mission.md) | 게시용으로 설정한 GHES 러너, 프로젝트의 `max_children` 설정 |
 | 사내 저장소의 Issue 읽기 | [GHES 연결](docs/ghes-runner.md) · [설정 예제](deploy/ghes/runner.example.json) | GHES 접근 권한, 전용 계정의 토큰, 필요시 사내 CA |
 | 승인한 Issue로 Draft PR 만들기 | [첫 Issue 진행 예시](docs/getting-started.md#2-ghes에서-첫-issue-진행하기) | 전용 Docker 환경, OpenCode와 모델, 프로젝트별 검사 명령 |
 | 이 공개 저장소의 PR과 CI 확인 | [검토 목록](docs/issue-mode-mvp.md) · `python3 -m issue_stage.queue` | 인증된 GitHub CLI. 조회 대상은 `msaltnet/issue-stage`로 고정 |
@@ -45,15 +45,16 @@ python3 -m issue_stage.shift brief --state-dir "$state"
 ## 기능별 범위
 
 - **Issue Mode**는 목표가 정해진 개별 작업을 다룹니다. [가상 야간 실행과 아침 보고](docs/issue-mode-mvp.md), [모델 파일럿](docs/m2-pilot.md), [품질 판정](docs/m3.md), [단일·다중 러너 실험](docs/m4.md)은 각각 독립적으로 재현할 수 있습니다. 실제 GHES 게시에는 별도 폴링 러너를 사용합니다.
-- **[Mission Mode](docs/how-it-works.md#mission-하나가-완료되기까지)**에서는 설계 승인 후 하위 Issue를 진행하고 최종 통합 커밋에서 제품 목표를 검증합니다. 현재 [설계 계약](docs/mission-mode.md)과 수동 운영 양식을 제공하며, 하위 Issue를 자동 생성·배정하는 기능은 아직 없습니다.
+- **[Mission Mode](docs/how-it-works.md#mission-하나가-완료되기까지)**에서는 Issue에 `human:mission`을 함께 붙이면 에이전트가 하위 Issue를 만들어 진행하고, 합친 결과를 사람이 검토해 병합합니다. 가상 GitHub와 실제 Git으로만 검증했으며 실제 GHES와 모델에서는 확인 전입니다.
 
 ## 설계 문서
 
 | 문서 | 내용 |
 | --- | --- |
 | [사용 시나리오](docs/use-cases.md) | Issue Mode와 Mission Mode의 목표·흐름·수락 기준 |
-| [사용 방법](docs/getting-started.md) | 로컬 체험, GHES 첫 Issue, 수동 운영과 문제 해결 |
-| [Mission 계약](docs/mission-mode.md) | 설계/승인/하위 Issue/순차 실행/통합 검증 |
+| [사용 방법](docs/getting-started.md) | 로컬 체험, GHES 첫 Issue, Mission Issue, 수동 운영과 문제 해결 |
+| [Mission 계약](docs/mission-mode.md) | 승인, 하위 Issue의 권한, 한도, 통합 검증과 완료 조건 |
+| [Mission Issue 개선안](docs/mission-issue-proposal.md) | Mission Issue의 설계 이유와 결정, Issue 작성 스킬 계획 |
 | [PRD](docs/prd.md) | 사용자 목표, 범위, 기능 및 최종 수락 기준 |
 | [ADR-001](docs/adr-001-issue-first.md) | Issue-first 선택 이유 및 기존 구현 폐기 |
 | [Architecture](docs/architecture.md) | 병렬 프로젝트 운영과 매 실행 오케스트레이션 |
@@ -65,7 +66,7 @@ python3 -m issue_stage.shift brief --state-dir "$state"
 
 ## 작성 템플릿
 
-- [Mission 상위 Issue 계약](templates/mission.md)
+- [Mission Issue 양식](templates/mission.md)
 - [Mission 진행·아침 보고](templates/mission-report.md)
 - [Issue 계약](templates/issue.md)
 - [실행 결과 보고](templates/run-report.md)

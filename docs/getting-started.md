@@ -107,14 +107,20 @@ python3 -m issue_stage.runner status --log-dir .runner-logs
 
 공개 저장소용 `python3 -m issue_stage.queue`는 **사내 GHES를 조회하지 않습니다**. 사내에서는 러너의 `status`와 대상 저장소의 Issue·PR을 함께 확인합니다.
 
-## 4. 수동 운영과 여러 Issue가 필요한 경우
+## 4. 여러 작업이 필요한 목표 맡기기
+
+PR 하나로 끝나지 않는 목표는 **Mission Issue**로 맡깁니다. 에이전트가 하위 Issue를 만들어 진행하고, 사람은 처음의 승인과 마지막 병합을 맡습니다. 먼저 일반 Issue 하나를 끝까지 진행해 보고 시작하세요.
+
+1. 운영자가 프로젝트에 `max_children`을 [설정](label-approval.md#운영자-최초-설정)하고 `human:mission`과 `agent:delegated` 라벨을 만듭니다. 봇에는 Issue 생성 권한을 줍니다.
+2. 요청자가 [Mission 양식](../templates/mission.md)으로 Issue를 만듭니다. 전체 작업에 필요한 파일과 합친 결과의 완료 조건을 적습니다.
+3. 승인자가 `human:mission`을 붙이고 이어서 `human:ready`를 붙입니다.
+4. 하위 Issue에서 승인이나 리뷰를 요청하면 [2번](#2-ghes에서-첫-issue-진행하기)과 같은 방법으로 답합니다.
+5. Mission이 `agent:needs-review`가 되면 지정된 리뷰어가 합친 PR의 전체 변경을 확인합니다. Approve 뒤 `agent:checked`가 되면 사람이 병합합니다.
+
+[CSV 다운로드 예시](how-it-works.md#mission-하나가-완료되기까지)에서 전체 흐름을, [Mission Issue 안내](label-approval.md#mission-issue)에서 중지와 재개 방법을 확인하세요.
+
+## 5. 러너 없이 운영하기
 
 러너 없이도 [Issue 양식](../templates/issue.md)으로 목표와 범위를 승인한 후 변경을 Draft PR로 제출할 수 있습니다. 독립 리뷰와 UT·E2E·Docs의 결과 및 링크를 [PR 양식](../templates/pr.md)에 기록하고 [실행 요약](../templates/run-report.md)을 남깁니다. 실제 승인과 병합을 확인한 뒤에만 Done으로 표시합니다.
-
-[Mission 단계와 CSV 다운로드 예시](how-it-works.md#mission-하나가-완료되기까지)에서 단계별 담당자와 진행 조건을 확인할 수 있습니다. 설계부터 필요한 큰 과제는 [Mission 양식](../templates/mission.md)으로 시작합니다. 현재는 사람이 다음 절차를 관리합니다.
-
-1. 요구사항과 기술 설계, 테스트·통합 방법, 하위 Issue 간 의존성을 설계 PR에 기록합니다.
-2. 독립 검토 후 책임자가 설계 버전을 승인하면 하위 Issue를 등록합니다. 선행 작업이 병합되지 않았다면 명시적으로 승인된 격리 통합 방식이 있을 때만 후속 작업을 진행합니다.
-3. 하위 작업을 마친 뒤 통합 SHA에서 전체 완료 조건과 검사를 다시 확인합니다. [Mission 보고서](../templates/mission-report.md)에 근거를 남기고 최종 승인을 받습니다.
 
 [Mission 계약](mission-mode.md) · [보안 기준](security.md) · [로드맵](roadmap.md)

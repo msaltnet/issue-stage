@@ -1,6 +1,7 @@
 """Words and pure rules of a Mission. No GitHub involved."""
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -77,3 +78,24 @@ class Settings(unittest.TestCase):
         for value in (0, 51, "3", True, None, 2.0):
             with self.assertRaises((InvalidSnapshot, TypeError), msg=value):
                 self.load(max_children=value)
+
+
+class Docs(unittest.TestCase):
+    def test_documented_mission_issue_is_a_valid_issue(self):
+        text = Path("templates/mission.md").read_text()
+        body = text.split("```markdown\n")[1].split("```")[0]
+        task = labels.contract(dict(title="t", body=body), dict(allowed_files=["src/export.py", "src/api.py"]))
+        self.assertEqual(task["files"], ["src/export.py", "src/api.py"])
+
+    def test_labels_and_setting_are_documented(self):
+        guide = Path("docs/label-approval.md").read_text()
+        for word in (labels.MISSION, labels.DELEGATED, "max_children", "DELEGATED", "SUSPENDED"):
+            self.assertIn(word, guide, word)
+        for path in ("AGENTS.md", "docs/mission-mode.md", "docs/how-it-works.md", "README.md"):
+            self.assertIn(labels.MISSION, Path(path).read_text(), path)
+
+    def test_local_links_resolve(self):
+        for path in [Path("AGENTS.md"), Path("README.md"), Path("templates/mission.md"), *Path("docs").glob("*.md")]:
+            for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", path.read_text()):
+                if "://" not in target:
+                    self.assertTrue((path.parent / target).exists(), f"{path}: {target}")
