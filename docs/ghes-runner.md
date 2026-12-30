@@ -146,7 +146,7 @@ python3 -m unittest discover -s tests -p 'test_runner*.py' -v
 PYTHONPATH=. python3 deploy/ghes/smoke.py
 ```
 
-테스트는 가상 API 응답과 루프백 서버, 실제 Git, 로컬 Docker의 Python 대역을 사용한다. 일반 Issue 전체 흐름의 모든 GitHub 쓰기 직전과 직후에 러너를 강제 종료하는 시험과 여러 러너의 동시 실행 시험을 포함한다. Mission은 가상 GitHub와 실제 Git으로 시험한다. Mission의 강제 종료 시험은 시작부터 `agent:needs-review`까지 Mission 자신의 모든 쓰기 직전과 직후를 다루며, 이때 하위 Issue는 시험 코드가 대신 끝낸다. 하위 Issue의 실행과 수정 흐름은 일부 지점에서만 종료하고, 마지막 리뷰 이후의 쓰기는 다루지 않는다. Docker 검증에는 로컬 python:3.12-slim 이미지가 필요하다.
+테스트는 가상 API 응답과 루프백 서버, 실제 Git, 로컬 Docker의 Python 대역을 사용한다. 일반 Issue 전체 흐름의 모든 GitHub 쓰기 직전과 직후에 러너를 강제 종료하는 시험과 여러 러너의 동시 실행 시험을 포함한다. Mission은 가상 GitHub와 실제 Git으로 시험한다. Mission의 강제 종료 시험은 시작부터 `agent:needs-review`까지 Mission 자신의 모든 쓰기 직전과 직후를 다루며, 이때 하위 Issue는 시험 코드가 대신 끝낸다. 이 전수 시험의 대상은 하위 Issue가 하나이고 수정 작업이 없는 흐름이다. 하위 Issue의 실행과 수정 흐름은 일부 지점에서만 종료하고, 마지막 리뷰 이후의 쓰기는 다루지 않는다. Docker 검증에는 로컬 python:3.12-slim 이미지가 필요하다.
 
 Mission에는 알려진 한계가 두 가지 있다.
 
