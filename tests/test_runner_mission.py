@@ -225,6 +225,48 @@ class Delegation(Alone):
         self.assertEqual(self.cycle(12), "DELEGATED")
         self.assertEqual(self.children(), [13, 14])
 
+    def refuse_children(self, change):
+        """Creating an Issue goes wrong in a way GitHub does not call a refusal."""
+        real = self.hub.issue_route
+
+        def route(method, parts, query, payload):
+            return real(method, parts, query, change(payload) if method == "POST" and not parts else payload)
+        self.hub.issue_route = route
+        self.hub.answer = lambda task: propose()
+        self.mission()
+
+    def attempts(self, cycles=6):
+        for _ in range(cycles):
+            status = self.cycle(12)
+            self.hub.tick(engine.CHILD_SETTLE + 1)
+        return status, self.hub.kinds().count("delegate"), len(self.records("child"))
+
+    def test_children_that_never_show_up_end_in_blocked(self):
+        for name, change in (("unlabelled", lambda payload: dict(payload, labels=[])),
+                             ("failing", lambda payload: self.hub.fail(500))):
+            with self.subTest(name):
+                self.doCleanups()
+                self.setUp()
+                self.refuse_children(change)
+                self.assertEqual(self.attempts(), ("BLOCKED", 3, 3))
+                self.assertEqual([row["reason"] for row in self.records("blocked")], ["create"])
+                self.assertEqual(len(self.children()), 3 if name == "unlabelled" else 0)
+                # Anyone may lift the block, but only an approver allows new attempts.
+                self.hub.unlabel(12, "agent:blocked", actor=7, login="someone")
+                self.assertEqual(self.attempts(2), ("BLOCKED", 3, 3))
+                self.hub.unlabel(12, "agent:blocked")
+                self.assertEqual(self.attempts(), ("BLOCKED", 6, 6))
+
+    def test_children_are_found_whatever_second_the_list_starts_at(self):
+        self.mission()
+        self.hub.delegations = [propose(), propose()]
+        self.cycle(12)
+        # Written a moment before the child was recorded.
+        self.hub.issues[13]["updated_at"] = self.records("plan")[0]["created"]
+        self.hub.tick(engine.CHILD_SETTLE)
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.assertEqual(self.children(), [13])
+
     def test_plan_of_a_regular_issue_does_not_cover_a_mission(self):
         self.hub.issue(12)
         self.hub.plans = [dict(needs_human=True, reason="unsure", summary="one change")]
@@ -536,6 +578,28 @@ class Children(Case):
         self.assertEqual(self.settle(13), "BLOCKED")
         self.assertEqual((self.hub.pulls, self.hub.kinds()[2:]), ({}, []))
         self.assertEqual(self.cycle(12), "DELEGATED")
+
+    def test_child_restored_in_the_web_editor_resumes(self):
+        """The editor saves every line end as CRLF."""
+        body = self.hub.issues[13]["body"]
+        self.hub.rewrite(13, body.replace("Do the part", "Do much more").replace("\n", "\r\n"))
+        self.assertEqual(self.settle(13), "BLOCKED")
+        self.assertEqual([row["reason"] for row in self.records("blocked", 13)], ["child_changed"])
+        self.hub.rewrite(13, body.replace("\n", "\r\n"))
+        self.hub.unlabel(13, "agent:blocked")
+        self.assertEqual(self.settle(13), "DONE")
+
+    def test_pull_request_behind_its_branch_is_not_called_registration(self):
+        """Only waiting for a child to appear is SETTLING. This is held, as for any Issue."""
+        self.hub.verdicts = [dict(verdict="pass", needs_human=True, reason="unsure", findings=[])]
+        self.assertEqual(self.settle(13), "NEEDS_REVIEW")
+        real = self.hub.show
+
+        def lagging(pull):
+            row = real(pull)
+            return dict(row, head=dict(row["head"], sha="0" * 40))
+        self.hub.show = lagging
+        self.assertEqual(self.cycle(13), "HOLD")
 
     def test_stopping_the_mission_stops_its_children(self):
         self.hub.label(12, "human:stop")

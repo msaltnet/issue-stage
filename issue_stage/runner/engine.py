@@ -1,5 +1,6 @@
 """Move one Issue forward. Every decision is computed from GitHub, never from local files."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from functools import cached_property
 from pathlib import Path
 import re
@@ -34,6 +35,8 @@ CI_GRACE = 600
 CI_SETTLE = 90
 # The Issue list may lag behind a create by this much.
 CHILD_SETTLE = 60
+# Children recorded under one budget that may never show up before a person has to look.
+ORPHANS = 3
 OWNERS = {WAITING: "선행 Issue 담당자", PLANNED: "승인자", WORKING: "러너", VERIFYING: "러너",
           NEEDS_REVIEW: "PR 리뷰어", CHECKED: "병합 담당자", DONE: "없음", BLOCKED: "댓글에 적힌 담당자"}
 REASONS = {
@@ -51,7 +54,7 @@ REASONS = {
     "mission_off": "이 프로젝트는 Mission을 허용하지 않습니다. 운영자가 `max_children`을 설정해 주세요.",
     "children": "하위 Issue 한도를 모두 썼습니다. 승인자가 진행 상황을 확인하고 계속할지 결정해 주세요.",
     "delegation": "에이전트가 다음 작업을 정하지 못했거나 승인 범위를 벗어난 작업을 제안했습니다. 담당자가 Mission 본문과 하위 Issue를 확인해 주세요.",
-    "create": "하위 Issue를 만들지 못했습니다. 운영자가 봇의 Issue 생성 권한을 확인해 주세요.",
+    "create": "하위 Issue를 만들지 못했거나, 만들었지만 목록에서 찾을 수 없습니다. 운영자가 봇이 라벨을 붙여 Issue를 만들 수 있는지 확인해 주세요.",
     "mission_conflict": "Mission 브랜치가 기준 브랜치와 충돌했습니다. 담당자가 Mission 브랜치에서 충돌을 해결해 push해 주세요.",
     "child_changed": "하위 Issue가 Mission이 승인한 내용과 다릅니다. 등록된 뒤 본문이 바뀌었거나 Mission Scope 밖의 파일을 포함합니다. 되돌리거나 이 Issue를 닫아 주세요.",
 }
@@ -59,6 +62,10 @@ REASONS = {
 
 class Unsettled(Exception):
     """GitHub is changing under us. Look again next cycle without calling it an error."""
+
+
+class Registering(Unsettled):
+    """A Mission recorded a child that has not appeared yet, which is no fault of anyone."""
 
 
 class NotAnIssue(InvalidSnapshot):
@@ -109,6 +116,7 @@ class Facts:
         self.stray = not self.claimed and (self.issue.get("user") or {}).get("login", "").lower() == task.bot.lower()
         # A child never hands out work itself, whichever way it is read.
         self.mission = MISSION in self.labels and not self.claimed and not self.stray
+        # The task keeps these: every check of where a PR merges compares against them.
         task.parent = self.link[0] if self.link else None
         task.base = "issue-stage/" + task.parent if self.link else task.project["base"]
         self.assigned = self.issue["state"] == "open" and bool(self.entry if self.link else READY in self.labels)
@@ -120,7 +128,7 @@ class Facts:
 
     @cached_property
     def entry(self):
-        """The Mission's own record of this very Issue. Raises Unsettled while the Mission is still registering."""
+        """The Mission's own record of this very Issue. Raises Registering while the Mission is still registering."""
         try:
             rows = self.parent.children
         except NotAnIssue:
@@ -235,24 +243,37 @@ class Facts:
         return [row for row in self.of("start") if TRAILER + row["run"] in lines]
 
     @cached_property
-    def children(self):
-        """Issues the bot created for this Mission, in the order it recorded them."""
+    def registered(self):
+        """Issues the bot created for this Mission, by the key in their record."""
         records = self.of("child")
         if not records:
-            return []
+            return {}
         found = {}
-        # Each child was created after its record, so older Missions drop out of the list.
+        # Each child was created after its record, so older Missions drop out of the list. The extra minute keeps
+        # a child whose times differ slightly from those of its record.
+        since = datetime.strptime(records[0]["created"], "%Y-%m-%dT%H:%M:%SZ") - timedelta(seconds=60)
         for issue in pages(self.api, self.task.at("issues?state=all&sort=created&direction=asc&labels="
                                                   + quote(DELEGATED, safe="") + "&since="
-                                                  + quote(records[0]["created"], safe=""))):
+                                                  + quote(since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe=""))):
             parent, key = mission.link(issue) or (None, None)
             if ("pull_request" not in issue and parent == self.task.number
                     and (issue["user"] or {}).get("login", "").lower() == self.task.bot.lower()
                     and (key not in found or issue["number"] < found[key]["number"])):
                 found[key] = issue
         if any(row["key"] not in found and self.task.ctx.age(row["created"]) < CHILD_SETTLE for row in records):
-            raise Unsettled()
-        return [dict(record=row, issue=found[row["key"]]) for row in records if row["key"] in found]
+            raise Registering()
+        return found
+
+    @cached_property
+    def children(self):
+        """Registered Issues with their records, in the order they were recorded."""
+        return [dict(record=row, issue=self.registered[row["key"]]) for row in self.of("child")
+                if row["key"] in self.registered]
+
+    @cached_property
+    def orphans(self):
+        """Records whose Issue never appeared: the runner died, the create failed or the Issue lost its label."""
+        return [row for row in self.of("child") if row["key"] not in self.registered]
 
     @cached_property
     def answered(self):
@@ -402,7 +423,7 @@ class Task:
             return Decision(BLOCKED, "block", reason="contract", detail=str(error))
         if f.mission:
             return self.steer(f, task)
-        if f.link and (f.entry["record"]["revision"] != f.revision
+        if f.link and (f.entry["record"]["revision"] != self.original(f.issue)
                        or not set(task["files"]) <= set(f.sponsor["files"])):
             raise Stop("child_changed")
         if f.rejected:
@@ -433,6 +454,10 @@ class Task:
         if not f.head or f.finished[-1]["revision"] != task["revision"]:
             return implement("implement" if not f.head else "rework")
         return self.pull(f, task, extras, implement, merge=True)
+
+    def original(self, issue):
+        """What a child's record holds. GitHub's editor saves CRLF, which would make a restored text look changed."""
+        return digest([issue["title"], (issue["body"] or "").replace("\r\n", "\n")])
 
     def commissioned(self, f):
         """Only an approver can let the agent create Issues."""
@@ -487,6 +512,9 @@ class Task:
             return Decision(WORKING, "sync", extras=extras)
 
         def delegate(kind="implement", review=None):
+            # They do not use up max_children, so without this the agent would be asked forever.
+            if sum(row["budget"] == budget for row in f.orphans) >= ORPHANS:
+                raise Stop("create")
             used = sum(row["record"]["budget"] == budget for row in f.children)
             return Decision(WORKING, "delegate", extras=extras, kind=kind, review=review, budget=budget,
                             room=max(0, self.policy["max_children"] - used))

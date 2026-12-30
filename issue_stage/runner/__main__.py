@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from .api import Backoff, Client, pages, revision
 from .claims import Claims
 from .config import NAME, READY, load
-from .engine import Decision, Facts, Task, Unsettled
+from .engine import Decision, Facts, Registering, Task
 from .journal import Journal, progress
 from .labels import BLOCKED, CHECKED, DELEGATED, NEEDS_REVIEW, PLANNED, VERIFYING, WAITING, WORKING, names
 from .watch import PULSE, RELOAD, supervise
@@ -132,12 +132,10 @@ def project_tick(ctx, project):
                     settle(number, decision)
             except Backoff:
                 raise
+            except Registering:
+                settle(number, Decision(None, status="SETTLING"))
             except Exception as error:
-                if isinstance(error, Unsettled) and (task.parent or facts.mission):
-                    # The Mission is still registering children, which is no fault of anyone.
-                    settle(number, Decision(None, status="SETTLING"))
-                else:
-                    hold(number, error)
+                hold(number, error)
         if ctx.publish:
             for _, _, number, task in sorted(queue, key=lambda row: row[:3]):
                 if not ctx.enabled():
