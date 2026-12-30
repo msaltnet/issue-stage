@@ -15,7 +15,7 @@ GitHub Enterprise Server(GHES)에서는 사내 Linux 호스트에 **폴링 러�
 | 여러 Issue로 하나의 제품 목표 달성하기 | [Mission 단계와 역할별 예시](docs/how-it-works.md#mission-하나가-완료되기까지) · [Issue 양식](templates/mission.md) | 게시용으로 설정한 GHES 러너, 프로젝트의 `max_children` 설정 |
 | 사내 저장소의 Issue 읽기 | [GHES 연결](docs/ghes-runner.md) · [설정 예제](deploy/ghes/runner.example.json) | GHES 접근 권한, 전용 계정의 토큰, 필요시 사내 CA |
 | 승인한 Issue로 Draft PR 만들기 | [첫 Issue 진행 예시](docs/getting-started.md#2-ghes에서-첫-issue-진행하기) | 전용 Docker 환경, OpenCode와 모델, 프로젝트별 검사 명령 |
-| 이 공개 저장소의 PR과 CI 확인 | [검토 목록](docs/issue-mode-mvp.md) · `python3 -m issue_stage.queue` | 인증된 GitHub CLI. 조회 대상은 `msaltnet/issue-stage`로 고정 |
+| 이 공개 저장소의 열린 PR 확인 | [검토 목록](docs/issue-mode-mvp.md) · `python3 -m issue_stage.queue` | 인증된 GitHub CLI. 조회 대상은 `msaltnet/issue-stage`로 고정 |
 
 ## 토큰 없이 체험하기
 
