@@ -104,9 +104,9 @@ class Facts:
         self.revision = revision(self.issue)
         self.claimed = lineage(self.issue, self.labels)
         self.link = self.claimed if linked else None
-        # Our own child without its label. It was written for a Mission, so human:ready cannot turn it into other work.
-        self.stray = bool(not self.claimed and mission.link(self.issue)
-                          and (self.issue.get("user") or {}).get("login", "").lower() == task.bot.lower())
+        # The bot creates nothing but children. Text and labels can be edited but the author cannot, so an Issue of
+        # ours without a valid link is a damaged child, never other work.
+        self.stray = not self.claimed and (self.issue.get("user") or {}).get("login", "").lower() == task.bot.lower()
         # A child never hands out work itself, whichever way it is read.
         self.mission = MISSION in self.labels and not self.claimed and not self.stray
         task.parent = self.link[0] if self.link else None
@@ -387,12 +387,12 @@ class Task:
             return Decision(BLOCKED, "block", reason=str(reason), detail="")
 
     def progress(self, f):
+        if f.stray:
+            raise Stop("child_changed")
         try:
             task = f.contract = contract(f.issue, self.policy)
         except InvalidSnapshot as error:
             return Decision(BLOCKED, "block", reason="contract", detail=str(error))
-        if f.stray:
-            raise Stop("child_changed")
         if f.mission:
             return self.steer(f, task)
         if f.link and (f.entry["record"]["revision"] != f.revision
@@ -983,6 +983,10 @@ class Task:
                 if self.ctx.age(accepted) < CI_GRACE:
                     raise Unsettled()
                 return self.judge(f, "human", "브랜치 보호 규칙이 자동 병합을 허용하지 않습니다.")
+            # The reads above take time. A retargeted PR would land where nobody approved it.
+            last = self.api(self.at(f"pulls/{pr['number']}"))
+            if last["base"]["ref"] != self.base or last["head"]["sha"] != f.head:
+                raise Unsettled()
             require(turn.alive(), "merge turn")
             try:
                 self.write(self.at(f"pulls/{pr['number']}/merge"),

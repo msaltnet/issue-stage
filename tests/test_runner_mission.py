@@ -610,38 +610,71 @@ class Children(Case):
         self.assertEqual(self.cycle(50), "RELEASED")
         self.assertEqual((len(self.hub.jobs), self.hub.comments[50]), (jobs, []))
 
-    def test_child_without_its_label_is_no_regular_issue_or_mission(self):
+    def only(self, number):
         real = runner.discover
-        for started in (False, True):
-            for extra in ([], ["human:mission"]):
-                with self.subTest(started=started, extra=extra):
-                    self.doCleanups()
-                    self.setUp()
-                    self.hub.commit("issue-stage/12", {"README.md": "from the Mission\n"})
-                    if started:
-                        self.hub.verdicts = [dict(verdict="pass", needs_human=True, reason="unsure", findings=[])]
-                        self.assertEqual(self.settle(13), "NEEDS_REVIEW")
-                        # The dangerous moment is after the push and before the PR.
-                        self.hub.pulls.clear()
-                        self.hub.comments[900].clear()
+        return lambda ctx, project: {n: issue for n, issue in real(ctx, project).items() if n == str(number)}
+
+    def test_bot_issue_that_is_no_valid_child_never_runs(self):
+        """Anyone with write access can edit the text and the labels. Nobody can edit the author."""
+        edits = dict(kept=lambda body: body, removed=lambda body: body.partition("\n")[2], space=lambda body: " " + body,
+                     malformed=lambda body: body.replace("child:12:", "child:12:x"), emptied=lambda body: "")
+        cases = [(edit, labeled, started, False) for edit in edits for labeled in (True, False)
+                 for started in (False, True) if (edit, labeled) != ("kept", True)]
+        cases += [("kept", False, False, True), ("removed", True, False, True), ("removed", False, True, True)]
+        for edit, labeled, started, steering in cases:
+            with self.subTest(edit=edit, labeled=labeled, started=started, steering=steering):
+                self.doCleanups()
+                self.setUp()
+                self.hub.commit("issue-stage/12", {"README.md": "from the Mission\n"})
+                if started:
+                    # The dangerous moment is after the push and before the PR.
+                    with patch.object(engine.Task, "do_open_pr", side_effect=RuntimeError):
+                        self.assertEqual(self.cycle(13), "HOLD")
+                body = self.hub.issues[13]["body"]
+                self.hub.rewrite(13, edits[edit](body))
+                if not labeled:
                     self.hub.unlabel(13, "agent:delegated")
-                    for name in ["human:ready", "human:approved", *extra]:
-                        self.hub.label(13, name)
-                    refs = [self.hub.ref(f"refs/heads/{name}") for name in ("main", "issue-stage/13")]
-                    jobs = len(self.hub.jobs)
-                    # The Mission would go on without this child. Only the child matters here.
-                    with patch.object(runner, "discover", lambda ctx, project: {
-                            number: issue for number, issue in real(ctx, project).items() if number != "12"}):
-                        self.assertEqual(self.settle(13), "BLOCKED")
-                        self.assertEqual(self.records("blocked", 13)[-1]["reason"], "child_changed")
-                        self.assertEqual((len(self.hub.jobs), self.hub.pulls), (jobs, {}))
-                        self.assertEqual([self.hub.ref(f"refs/heads/{name}") for name in ("main", "issue-stage/13")],
-                                         refs)
+                self.hub.tick(5)
+                for name in ["human:ready"] + ["human:mission"] * steering:
+                    self.hub.label(13, name)
+                refs = [self.hub.ref(f"refs/heads/{name}") for name in ("main", "issue-stage/13")]
+                self.assertEqual(bool(refs[1]), started)
+                jobs = len(self.hub.jobs)
+                # The Mission would go on without this child. Only the child matters here.
+                with patch.object(runner, "discover", self.only(13)):
+                    self.assertEqual(self.settle(13), "BLOCKED")
+                    self.assertEqual(self.records("blocked", 13)[-1]["reason"], "child_changed")
+                    self.assertEqual((len(self.hub.jobs), self.hub.pulls), (jobs, {}))
+                    self.assertEqual([self.hub.ref(f"refs/heads/{name}") for name in ("main", "issue-stage/13")], refs)
+                    self.hub.rewrite(13, body)
+                    if not labeled:
                         self.hub.label(13, "agent:delegated")
-                        self.hub.unlabel(13, "agent:blocked")
-                        self.assertEqual(self.settle(13), "DONE")
-                    self.assertEqual(self.hub.pulls[900]["base"], "issue-stage/12")
-                    self.assertEqual(self.hub.ref("refs/heads/main"), refs[0])
+                    self.hub.unlabel(13, "agent:blocked")
+                    self.assertEqual(self.settle(13), "DONE")
+                self.assertEqual([p["base"] for p in self.hub.pulls.values()], ["issue-stage/12"])
+                self.assertEqual(self.hub.ref("refs/heads/main"), refs[0])
+
+    def test_pull_request_that_changes_before_the_merge_is_not_merged(self):
+        real = engine.Task.ci
+        changes = dict(base=lambda pull: pull.update(base="release" if pull["ref"] == "issue-stage/7" else "main"),
+                       head=lambda pull: self.hub.commit(pull["ref"], {"src/item.py": "late\n"}))
+        for number, change in ((13, "base"), (7, "base"), (13, "head")):
+            with self.subTest(number=number, change=change):
+                self.doCleanups()
+                self.setUp()
+                self.hub.issue(7)
+                self.hub.commit("release", {"README.md": "release\n"})
+                main = self.hub.ref("refs/heads/main")
+
+                def ci(task, f):
+                    if task.number == str(number):
+                        changes[change](self.hub.pulls[f.pr["number"]])
+                    return real(task, f)
+                with patch.object(engine.Task, "ci", ci), \
+                        patch.object(runner, "discover", self.only(number)):
+                    self.assertEqual(self.cycle(number), "SETTLING")
+                self.assertFalse([what for what in self.hub.writes if what.startswith("PUT ")])
+                self.assertEqual(self.hub.ref("refs/heads/main"), main)
 
     def test_marker_in_an_issue_a_person_wrote_means_nothing(self):
         self.hub.issue(50, self.hub.issues[13]["body"])
