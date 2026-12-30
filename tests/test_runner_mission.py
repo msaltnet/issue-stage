@@ -1,10 +1,15 @@
 """A Mission: one approved Issue that hands out child Issues and ends at a person's merge."""
 import subprocess
+from unittest.mock import patch
 
-from fake_github import BOT, Crash
+from fake_github import BODY, BOT, Crash
 from fake_mission import CHILD, MissionFixture, propose
-from issue_stage.runner import claims, engine, labels, mission
-from issue_stage.runner.records import parse
+from issue_stage.runner import __main__ as runner, claims, engine, labels, mission, workspace
+from issue_stage.runner.journal import progress
+from issue_stage.runner.records import parse, render
+
+PLAN_HUMAN = dict(needs_human=True, reason="unclear", summary="edit")
+AUTO = dict(needs_human=False, reason="safe", summary="edit")
 
 
 class Case(MissionFixture):
@@ -23,7 +28,19 @@ class Case(MissionFixture):
         self.hub.after = after
 
 
-class Delegation(Case):
+class Alone(Case):
+    """The Mission's side only: its children wait until the test decides how they end."""
+    def setUp(self):
+        super().setUp()
+        real = runner.discover
+        mock = patch.object(runner, "discover", lambda ctx, project: {
+            number: issue for number, issue in real(ctx, project).items()
+            if "agent:delegated" not in labels.names(issue)})
+        mock.start()
+        self.addCleanup(mock.stop)
+
+
+class Delegation(Alone):
     def test_mission_registers_a_child_and_waits(self):
         self.mission()
         self.hub.delegations = [propose()]
@@ -244,7 +261,7 @@ class Delegation(Case):
         self.hub.paths.clear()
         self.hub.delegations = [propose(CHILD, CHILD), propose()]
         self.assertEqual(self.cycle(20), "DELEGATED")
-        queries = [path for method, path in self.hub.paths if method == "GET" and "agent%3Adelegated" in path]
+        queries = [path for method, path in self.hub.paths if method == "GET" and "issues?state=all" in path]
         self.assertTrue(queries and all("&since=" in path for path in queries))
         self.assertEqual([row["number"] for row in self.hub("example/atlas/" + queries[-1].partition("/atlas/")[2])],
                          [21, 22])
@@ -256,7 +273,7 @@ class Delegation(Case):
     def test_a_mission_without_children_does_not_look_for_them(self):
         self.mission()
         self.assertEqual(self.settle(12), "BLOCKED")
-        self.assertFalse([path for _, path in self.hub.paths if "agent%3Adelegated" in path])
+        self.assertFalse([path for _, path in self.hub.paths if "issues?state=all" in path])
 
     def test_changing_the_mission_label_ends_a_running_job(self):
         self.mission()
@@ -315,7 +332,7 @@ class Delegation(Case):
                 self.assertEqual(len(self.records("child")), 2 if moment == "before" else 1)
 
 
-class Completion(Case):
+class Completion(Alone):
     def setUp(self):
         super().setUp()
         self.mission()
@@ -455,3 +472,299 @@ class Completion(Case):
         self.land(14)
         self.assertEqual(self.settle(12), "NEEDS_REVIEW")
         self.assertEqual(sorted(self.hub.pulls), [900, 901])
+
+
+class Children(Case):
+    def setUp(self):
+        super().setUp()
+        self.mission()
+        self.hub.delegations = [propose(), propose()]
+        self.cycle(12)
+
+    def test_child_runs_in_issue_mode_on_the_mission_branch(self):
+        self.assertEqual(self.cycle(13), "DONE")
+        pull = self.hub.pulls[900]
+        self.assertEqual((pull["ref"], pull["base"]), ("issue-stage/13", "issue-stage/12"))
+        self.assertIsNotNone(pull["merged_at"])
+        self.assertEqual(self.hub.issues[13]["state"], "closed")
+        self.assertEqual(self.hub.labels(13), {"agent:delegated", "agent:done",
+                                                "agent:auto-approved", "agent:auto-merge"})
+        self.assertIn("change", self.hub.git("show", "origin/issue-stage/12:src/item.py"))
+        self.assertNotIn("change", self.hub.git("show", "origin/main:src/item.py"))
+        self.assertIsNone(self.hub.ref("refs/heads/issue-stage/13"))
+        mine = [(kind, task) for kind, task in self.hub.jobs if kind.startswith("child")]
+        self.assertEqual([kind for kind, _ in mine], ["child-plan", "child-review"])
+        for _, task in mine:
+            self.assertEqual(task["mission"], dict(title="Change 12", description=BODY))
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.assertEqual(self.children(), [13, 14])
+
+    def test_child_cannot_become_a_mission(self):
+        self.hub.label(13, "human:mission")
+        self.assertEqual(self.cycle(13), "DONE")
+        self.assertEqual(self.hub.kinds().count("delegate"), 1)
+
+    def test_child_asks_a_person_like_any_issue(self):
+        self.hub.plans = [PLAN_HUMAN]
+        self.assertEqual(self.settle(13), "PLANNED")
+        self.hub.label(13, "human:approved", actor=7, login="someone")
+        self.assertEqual(self.settle(13), "PLANNED")
+        self.hub.unlabel(13, "human:approved", actor=7, login="someone")
+        self.hub.label(13, "human:approved")
+        self.assertEqual(self.settle(13), "DONE")
+
+    def test_forged_children_never_run(self):
+        real = self.hub.issues[13]
+        self.hub.issue(50, real["body"], ready=False)
+        self.hub.label(50, "agent:delegated")
+        self.hub.issue(51, real["body"].replace(mission.link(real)[1], "f" * 16), ready=False)
+        self.hub.issues[51]["user"] = dict(login=BOT)
+        self.hub.label(51, "agent:delegated", actor=1, login=BOT, kind="Bot")
+        self.hub.issue(52, real["body"].replace(":12:", ":99:"), ready=False)
+        self.hub.issues[52]["user"] = dict(login=BOT)
+        self.hub.label(52, "agent:delegated", actor=1, login=BOT, kind="Bot")
+        self.assertEqual(self.cycle(13), "DONE")
+        self.assertEqual(len(self.hub.pulls), 1)
+        for number in (50, 51, 52):
+            self.assertIsNone(self.hub.stage(number))
+            self.assertEqual(self.hub.comments[number], [])
+
+    def test_edited_child_stops(self):
+        self.hub.rewrite(13, self.hub.issues[13]["body"].replace("Do the part", "Do much more"))
+        self.assertEqual(self.settle(13), "BLOCKED")
+        self.assertEqual((self.hub.pulls, self.hub.kinds()[2:]), ({}, []))
+        self.assertEqual(self.cycle(12), "DELEGATED")
+
+    def test_stopping_the_mission_stops_its_children(self):
+        self.hub.label(12, "human:stop")
+        jobs = len(self.hub.jobs)
+        self.assertEqual(self.cycle(13), "SUSPENDED")
+        self.assertEqual(len(self.hub.jobs), jobs)
+        self.hub.unlabel(12, "human:stop")
+        self.hub.unlabel(12, "human:ready")
+        self.hub.label(12, "human:ready")
+        self.assertEqual(self.settle(13), "DONE")
+        self.assertEqual(self.children(), [13])
+
+    def test_mission_stop_during_a_child_job_prevents_the_push(self):
+        fired = []
+
+        def during(kind):
+            if kind == "implement" and not fired:
+                fired.append(1)
+                self.hub.label(12, "human:stop")
+        self.hub.on_job = during
+        self.cycle(13)
+        self.assertEqual(fired, [1])
+        self.assertIsNone(self.hub.ref("refs/heads/issue-stage/13"))
+
+    def test_stopped_child_needs_an_approver(self):
+        self.hub.label(13, "human:stop", actor=7, login="someone")
+        self.assertEqual(self.cycle(13), "STOPPED")
+        self.hub.unlabel(13, "human:stop", actor=7, login="someone")
+        self.assertEqual(self.settle(13), "PLANNED")
+        self.assertEqual(self.hub.pulls, {})
+        self.hub.label(13, "human:approved")
+        self.assertEqual(self.settle(13), "DONE")
+
+    def test_withdrawn_mission_suspends_and_a_smaller_scope_blocks(self):
+        self.hub.unlabel(12, "human:mission")
+        self.assertEqual(self.cycle(13), "SUSPENDED")
+        # Without its label the Mission is a regular Issue on a branch it did not write, which blocks it.
+        self.assertEqual(self.hub.stage(12), "blocked")
+        self.hub.label(12, "human:mission")
+        self.hub.unlabel(12, "agent:blocked")
+        self.hub.rewrite(12, BODY.replace("src/item.py", "src/new.py"))
+        self.assertEqual(self.cycle(13), "SUSPENDED")
+        self.hub.label(12, "human:approved")
+        self.assertEqual(self.settle(13), "BLOCKED")
+        self.assertEqual(self.hub.pulls, {})
+
+    def test_blocked_child_holds_the_mission(self):
+        self.hub.failing = {"ut"}
+        self.assertEqual(self.settle(13), "BLOCKED")
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.hub.failing = set()
+        self.hub.unlabel(13, "agent:blocked")
+        self.assertEqual(self.settle(13), "DONE")
+
+    def restart(self):
+        self.hub.unlabel(12, "human:ready")
+        self.hub.label(12, "human:ready")
+
+    def test_human_labels_on_a_child_change_nothing(self):
+        self.hub.label(13, "human:ready")
+        self.hub.label(13, "human:mission")
+        self.assertEqual(self.cycle(13), "DONE")
+        self.assertEqual(self.hub.pulls[900]["base"], "issue-stage/12")
+        self.assertEqual(self.hub.kinds().count("delegate"), 1)
+        self.assertNotIn("mission-plan", self.hub.kinds()[2:])
+
+    def test_human_ready_does_not_replace_the_record(self):
+        body = self.hub.issues[13]["body"].replace(mission.link(self.hub.issues[13])[1], "f" * 16)
+        self.hub.issue(50, body)
+        self.hub.label(50, "agent:delegated")
+        self.hub.label(50, "human:approved")
+        jobs = len(self.hub.jobs)
+        self.hub.label(13, "human:stop")
+        self.assertEqual(self.cycle(50), "RELEASED")
+        self.assertEqual((len(self.hub.jobs), self.hub.comments[50]), (jobs, []))
+
+    def test_touched_record_is_no_authority(self):
+        [comment] = self.hub.said("child", 12)
+        comment["updated_at"] = self.hub.stamp()
+        self.assertEqual(self.cycle(13), "RELEASED")
+        self.assertEqual((self.hub.pulls, self.hub.comments[13]), ({}, []))
+
+    def test_every_part_of_the_mission_grant_is_needed(self):
+        def replaced():
+            self.hub.unlabel(12, "human:mission")
+            self.hub.label(12, "human:mission", actor=7, login="someone")
+
+        def reassigned():
+            self.hub.unlabel(12, "human:ready")
+            self.hub.label(12, "human:ready", actor=7, login="someone")
+        actions = (lambda: self.hub.unlabel(12, "human:ready"), replaced, reassigned,
+                   lambda: self.hub.issues[12].update(state="closed"), lambda: self.policy.pop("max_children"),
+                   lambda: self.hub.rewrite(12, BODY + " now"), lambda: self.hub.rewrite(12, "no form"),
+                   lambda: self.policy.update(auto_approve=False))
+        for index, action in enumerate(actions):
+            with self.subTest(index):
+                self.doCleanups()
+                self.setUp()
+                action()
+                self.assertEqual(self.cycle(13), "SUSPENDED")
+                self.assertEqual((self.hub.pulls, self.hub.comments[13], self.hub.labels(13)),
+                                 ({}, [], {"agent:delegated"}))
+
+    def test_a_change_to_the_mission_ends_a_running_child_job(self):
+        actions = (lambda: self.hub.label(12, "human:stop"), lambda: self.hub.unlabel(12, "human:ready"),
+                   lambda: self.hub.unlabel(12, "human:mission"), lambda: self.hub.unlabel(12, "human:approved"),
+                   lambda: self.hub.issues[12].update(state="closed"), lambda: self.hub.rewrite(12, BODY + " now"),
+                   lambda: self.hub.unlabel(13, "agent:delegated"))
+        for kind in ("child-plan", "implement", "child-review"):
+            for index, action in enumerate(actions):
+                with self.subTest(kind=kind, action=index):
+                    self.doCleanups()
+                    MissionFixture.setUp(self)
+                    self.hub.plans = [PLAN_HUMAN]
+                    self.mission()
+                    self.hub.delegations = [propose()]
+                    self.settle(12)
+                    self.hub.label(12, "human:approved")
+                    self.assertEqual(self.cycle(12), "DELEGATED")
+                    self.hub.on_job = lambda job: job == kind and action()
+                    self.assertEqual(self.cycle(13), "HOLD")
+                    self.assertEqual(self.hub.kinds()[-1], kind)
+                    left = dict(plan=self.records("plan", 13), review=self.hub.said("review", 900))
+                    self.assertEqual(left["review"], [])
+                    self.assertEqual(bool(left["plan"]), kind != "child-plan")
+
+    def test_nothing_is_written_when_the_mission_stops_after_the_job(self):
+        """The guard may have looked just before the stop. The step looks again before it writes."""
+        for kind in ("child-plan", "child-review"):
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                real = workspace.Workspace.ask
+
+                def ask(tool, name, data):
+                    answer = real(tool, name, data)
+                    if name == kind:
+                        self.hub.label(12, "human:stop")
+                    return answer
+                with patch.object(workspace.Workspace, "ask", ask):
+                    self.assertEqual(self.cycle(13), "SETTLING")
+                self.assertEqual(bool(self.records("plan", 13)), kind != "child-plan")
+                self.assertEqual(self.hub.said("review", 900), [])
+
+    def test_child_that_loses_its_link_after_the_job_writes_nothing(self):
+        """human:ready would make it a regular Issue, which this work was not approved as."""
+        self.hub.label(13, "human:ready")
+        real = workspace.Workspace.ask
+
+        def ask(tool, name, data):
+            answer = real(tool, name, data)
+            if name == "child-plan":
+                self.hub.unlabel(13, "agent:delegated")
+            return answer
+        with patch.object(workspace.Workspace, "ask", ask):
+            self.assertEqual(self.cycle(13), "SETTLING")
+        self.assertEqual((self.records("plan", 13), self.hub.pulls), ([], {}))
+
+    def test_mission_stop_before_the_merge_prevents_it(self):
+        real = self.hub.before
+
+        def before(what):
+            real(what)
+            if what == "ready":
+                self.hub.label(12, "human:stop")
+        self.hub.before = before
+        self.assertEqual(self.cycle(13), "SUSPENDED")
+        self.assertIsNone(self.hub.pulls[900]["merged_at"])
+        self.assertEqual(self.hub.issues[13]["state"], "open")
+
+    def test_unsettled_registration_neither_runs_nor_releases_a_child(self):
+        self.hub.plans = [PLAN_HUMAN]
+        self.assertEqual(self.settle(13), "PLANNED")
+        record = dict(self.records("child")[0], key="e" * 16)
+        for key in ("id", "created", "text"):
+            del record[key]
+        self.hub("example/atlas/issues/12/comments", dict(body=render(record, "next")))
+        self.hub.label(13, "human:approved")
+        jobs, writes = len(self.hub.jobs), len(self.hub.writes)
+        self.assertEqual(self.cycle(13), "SETTLING")
+        self.assertEqual((len(self.hub.jobs), len(self.hub.writes)), (jobs, writes))
+        self.hub.tick(engine.CHILD_SETTLE)
+        self.assertEqual(self.cycle(13), "DONE")
+
+    def test_new_mission_text_is_judged_again(self):
+        self.hub.verdicts = [dict(verdict="pass", needs_human=True, reason="unsure", findings=[])]
+        self.assertEqual(self.settle(13), "NEEDS_REVIEW")
+        self.hub.rewrite(12, BODY.replace("Fix item", "Fix item without new dependencies"))
+        self.restart()
+        self.hub.tick()
+        self.assertEqual(self.settle(13), "DONE")
+        mine = [(kind, task["mission"]["description"]) for kind, task in self.hub.jobs if kind.startswith("child")]
+        self.assertEqual([kind for kind, _ in mine], ["child-plan", "child-review"] * 2)
+        self.assertEqual({text for _, text in mine[2:]}, {self.hub.issues[12]["body"]})
+
+    def test_suspended_child_survives_the_loss_of_the_mission_branch(self):
+        self.hub.plans = [PLAN_HUMAN]
+        self.assertEqual(self.settle(13), "PLANNED")
+        self.hub.issues[12]["state"] = "closed"
+        real = self.hub.route
+
+        def route(method, path, payload):
+            if path == "example/atlas/git/ref/heads/issue-stage/12":
+                self.hub.fail(404)
+            return real(method, path, payload)
+        self.hub.route = route
+        self.assertEqual(self.cycle(13), "SUSPENDED")
+        self.assertEqual(self.hub.labels(13), {"agent:delegated"})
+
+    def test_children_share_a_branch_and_a_person_merges_the_whole(self):
+        self.hub.issue(20, BODY.replace("- src/item.py", "- src/item.py\n- src/new.py"))
+        self.hub.label(20, "human:mission")
+        self.hub.issues[12]["state"] = "closed"
+        self.hub.delegations = [propose(CHILD, dict(CHILD, files=["src/new.py"]))]
+        self.hub.edit = lambda n: {"src/item.py" if self.hub.jobs[-1][1]["files"] == ["src/item.py"] else "src/new.py":
+                                   f"change {n}\n"}
+        self.assertEqual(self.cycle(20), "DELEGATED")
+        self.assertEqual(self.children(20), [21, 22])
+        self.assertEqual(self.settle(22), "DONE")
+        self.assertEqual(self.settle(20), "NEEDS_REVIEW")
+        self.assertEqual([self.hub.issues[n]["state"] for n in (13, 21, 22)], ["open", "closed", "closed"])
+        self.hub.git("fetch", "-q", "origin")
+        changed = self.hub.git("diff", "--name-only", "origin/main...origin/issue-stage/20").split()
+        self.assertEqual(changed, ["src/item.py", "src/new.py"])
+        self.assertEqual({p["base"] for p in self.hub.pulls.values()}, {"issue-stage/20", "main"})
+        self.assertEqual([p["ref"] for p in self.hub.pulls.values() if not p["merged_at"]], ["issue-stage/20"])
+
+    def test_progress_names_the_mission(self):
+        self.context = self.runner(self.root / "logs")
+        self.hub.issue(7)
+        self.cycle(13)
+        [row] = progress(self.root / "logs")
+        self.assertEqual(row["issues"]["example/atlas#13"]["parent"], 12)
+        self.assertNotIn("parent", row["issues"]["example/atlas#7"])

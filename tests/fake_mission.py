@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import fake_github
 from fake_github import BODY, BOT, DIRECTOR, GIT, REPO, Fixture, Hub
-from issue_stage.runner import mission, workspace
+from issue_stage.runner import labels, mission, workspace
 
 CHILD = dict(title="Part", goal="Do the part", files=["src/item.py"], acceptance=["Empty list works"])
 COMPLETE = dict(complete=True, reason="all criteria met", children=[])
@@ -35,6 +35,12 @@ class MissionHub(Hub):
     def record(self, number, *args):
         super().record(number, *args)
         self.touch(number)
+
+    def stage(self, number=7):
+        """agent:delegated says who created an Issue, not how far it is."""
+        rows = [name.removeprefix("agent:") for name in self.labels(number) if name in labels.STAGES]
+        assert len(rows) <= 1, rows
+        return rows[0] if rows else None
 
     def rewrite(self, number, body):
         super().rewrite(number, body)

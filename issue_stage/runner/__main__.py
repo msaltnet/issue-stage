@@ -19,9 +19,9 @@ from zoneinfo import ZoneInfo
 from .api import Backoff, Client, pages, revision
 from .claims import Claims
 from .config import NAME, READY, load
-from .engine import Facts, Task
+from .engine import Decision, Facts, Task, Unsettled
 from .journal import Journal, progress
-from .labels import BLOCKED, CHECKED, NEEDS_REVIEW, PLANNED, VERIFYING, WAITING, WORKING, names
+from .labels import BLOCKED, CHECKED, DELEGATED, NEEDS_REVIEW, PLANNED, VERIFYING, WAITING, WORKING, names
 from .watch import PULSE, RELOAD, supervise
 from .workspace import remove_session
 from ..snapshot import require
@@ -73,9 +73,9 @@ def in_window(config, now):
 
 
 def discover(ctx, project):
-    """Assigned Issues, plus ones that lost human:ready and still carry our labels."""
+    """Assigned Issues and delegated ones, plus ones that lost human:ready and still carry our labels."""
     found = {}
-    labels = [READY]
+    labels = [READY, DELEGATED]
     if ctx.cycle % SWEEP == 1:
         labels += [WAITING, PLANNED, WORKING, VERIFYING, NEEDS_REVIEW, CHECKED, BLOCKED]
     for label in labels:
@@ -123,7 +123,8 @@ def project_tick(ctx, project):
                 if decision.action or task.difference(facts, decision):
                     # Finish what is under way before starting more, oldest assignment first.
                     started = facts.assigned and not facts.stopped and bool(facts.head)
-                    order = facts.ready["id"] if facts.assigned else 0
+                    # Children count from a comment, whose id says nothing about the age of an event.
+                    order = (facts.ready["created_at"], facts.ready["id"]) if facts.assigned else ("", 0)
                     queue.append((not started, order, number, task))
                     settle(number, decision, **({} if ctx.publish else dict(next_action=decision.action)))
                 else:
@@ -132,7 +133,11 @@ def project_tick(ctx, project):
             except Backoff:
                 raise
             except Exception as error:
-                hold(number, error)
+                if isinstance(error, Unsettled) and task.parent:
+                    # Its Mission is still registering children, which is no fault of anyone.
+                    settle(number, Decision(None, status="SETTLING"))
+                else:
+                    hold(number, error)
         if ctx.publish:
             for _, _, number, task in sorted(queue, key=lambda row: row[:3]):
                 if not ctx.enabled():
