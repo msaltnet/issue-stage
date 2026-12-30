@@ -21,16 +21,18 @@ cp deploy/ghes/runner.example.json deploy/ghes/config/runner.json
 - runner.publish 기본값은 false다. JSON은 추가 패키지 없이 읽는다. 호스트에서 YAML을 쓰려면 PyYAML이 필요하다. 배포 이미지는 JSON을 기준으로 한다.
 - PAT는 비밀 저장소에서 GHES_TOKEN 환경변수로 주입한다. 셸 명령행, JSON, Git URL에 토큰을 쓰지 않는다.
 
+**봇 계정은 러너만 쓴다.** 러너는 봇이 작성한 Issue를 모두 자신이 만든 하위 Issue로 보고, 확인되지 않는 것은 실행하지 않는다. 일반 Issue는 사람 계정으로 등록한다. `github.bot`을 바꾸면 이전 계정이 남긴 기록, PR, 하위 Issue를 인정하지 않아 일반 Issue도 이어 가지 못한다. 진행 중인 Issue와 Mission을 모두 마친 뒤 바꾼다.
+
 봇에는 지정한 저장소에만 다음 권한을 준다.
 
 | 용도 | 필요한 권한 |
 | --- | --- |
 | 조회 | 계정, Issue와 이벤트·선행 관계, 브랜치, PR과 리뷰, 커밋 상태와 체크 |
-| 진행 | Issue 라벨·댓글·닫기, 커밋 상태, PR 생성 |
+| 진행 | Issue 라벨·댓글·닫기, 커밋 상태, PR 생성. Mission을 쓰면 Issue 생성 |
 | Git | `issue-stage/*` 브랜치와 `refs/issue-stage/claims/*` 참조의 생성·변경·삭제 |
-| 자동 병합 | 기준 브랜치에 PR 병합. `auto_merge: false`이면 주지 않는다 |
+| 자동 병합 | 기준 브랜치에 PR 병합. Mission의 하위 PR은 `issue-stage/<Mission 번호>` 브랜치에 병합. `auto_merge: false`이면 주지 않는다 |
 
-봇이 보호 브랜치에 직접 push하거나 보호 규칙을 우회하거나 배포하는 권한은 서버 정책으로 막는다. 자동 병합을 쓰는 저장소에는 필수 CI와 "병합 전 최신 상태 필수" 규칙을 켜 두기를 권한다.
+봇이 보호 브랜치에 직접 push하거나 보호 규칙을 우회하거나 배포하는 권한은 서버 정책으로 막는다. 자동 병합을 쓰는 저장소에는 필수 CI와 "병합 전 최신 상태 필수" 규칙을 켜 두기를 권한다. Mission을 쓰면 `issue-stage/*` 브랜치로 향하는 PR에서도 CI가 실행되게 한다. CI가 없는 하위 PR은 러너의 검사와 리뷰만 통과하면 병합된다.
 
 ```bash
 python3 -m issue_stage.runner once --config deploy/ghes/config/runner.json --log-dir .runner-logs
@@ -46,7 +48,7 @@ python3 -m issue_stage.runner once --config deploy/ghes/config/runner.json --log
 - 프로젝트 image는 사전에 검증하고 내려받은 digest 고정 이미지다. python3, git, 승인된 OpenCode CLI, 오프라인 테스트 의존성과 사내 게이트웨이 설정을 준비한다. 모델은 agent.model로 선택한다. UID 65534, 빈 HOME=/tmp, 읽기 전용 루트 파일시스템에서 동작해야 한다. 이미지에 토큰을 넣지 않는다. 네트워크 단위로 인증하는 별도 사내 게이트웨이 등 환경에 맞는 인증 수단이 필요하다.
 - network는 운영자가 사전에 만든 프로젝트 전용 네트워크다. 호스트 방화벽에서 승인된 모델 게이트웨이 외 통신을 차단한다. Docker 네트워크 이름만으로 목적지를 제한할 수 없다. CLI 플러그인·도구·업데이트와 프로젝트 설정에 의한 동작을 사전 검증한다.
 - 작업에는 .git을 제외한 파일 사본을 보낸다. 계획과 리뷰는 읽기 전용이라 파일을 바꿔도 반영하지 않는다. 구현은 허용된 경로의 결과만 새 커밋에 적용한다. 허용되지 않은 기존 파일을 바꾸거나 지우면 실패하고, 테스트 캐시처럼 새로 생긴 파일은 버린다. 검사 명령 checks.ut, checks.e2e, checks.docs는 셸 문자열이 아닌 인자 배열이며, 각각 별도 네트워크 차단 컨테이너에서 실행된다. 작업당 CPU 1개, 메모리 1 GiB, 프로세스 128개, 명령별 timeout_seconds 제한을 둔다.
-- 에이전트 지침은 `issue_stage/runner/prompts/`에 있다. 코드처럼 리뷰하고 바꾼다. 구현을 시작할 때 사용한 지침의 해시를 Issue 댓글에 남긴다. 대상 저장소의 `AGENTS.md`는 프로젝트 관례를 알려 주는 용도로만 읽는다.
+- 에이전트 지침은 `issue_stage/runner/prompts/`에 있다. 일반 Issue는 `plan.md`, `implement.md`, `rework.md`, `review.md`를 쓴다. Mission은 계획에 `mission-plan.md`, 하위 Issue를 정할 때 `delegate.md`를 쓰고, 하위 Issue는 계획과 리뷰에 `child-plan.md`와 `child-review.md`를 쓴다. 코드처럼 리뷰하고 바꾼다. 구현을 시작할 때 사용한 지침의 해시를 Issue 댓글에 남긴다. 대상 저장소의 `AGENTS.md`는 프로젝트 관례를 알려 주는 용도로만 읽는다.
 - 기본 폴링 간격 30초, 예제 동시 프로젝트 최대 3개, 프로세스 전체 검사 슬롯 6개다. 업무 시간 제한이 필요하면 최상위에 `"schedule":{"timezone":"Asia/Seoul","start":"22:00","end":"07:00"}`을 추가한다. 시작 포함·종료 제외이며 자정을 넘길 수 있다.
 
 ## 3. 실행, 중지와 재시작
@@ -113,7 +115,7 @@ python3 -m issue_stage.runner status --log-dir .runner-logs
 
 | 파일 | 내용 |
 | --- | --- |
-| `<별칭>/progress.json` | Issue별 단계, 그 단계가 시작된 시각, 시도 횟수, PR, 다음 차례. `status`가 보여 주는 내용 |
+| `<별칭>/progress.json` | Issue별 단계, 그 단계가 시작된 시각, 시도 횟수, PR, 다음 차례. 하위 Issue는 `parent`에 Mission 번호, 기다리는 Mission은 `waiting`에 열린 하위 Issue가 있다. `status`가 보여 주는 내용 |
 | `<별칭>/runner.log` | 단계 변경, 오류, 재시작의 시간순 이력. 한 줄에 JSON 하나 |
 | `<별칭>/runs/<저장소>-<Issue>-<실행>.log` | 에이전트와 검사의 출력 |
 
@@ -134,7 +136,7 @@ python3 -m issue_stage.runner status --log-dir .runner-logs
 
 - 같은 단계와 같은 커밋에서 3회 연속 중단되면 `agent:blocked`가 된다. 원인을 해결하고 라벨을 떼면 재개한다.
 - 응답을 받지 못한 쓰기는 다음 주기에 다시 읽고, 반영되지 않았을 때만 다시 실행한다.
-- 요청 한도를 넘으면 서버가 알려 준 시간만큼 기다린다. 권한이 없어 거부된 조회는 해당 Issue만 `HOLD`로 둔다. 모든 프로젝트를 조회하지 못하면 확인 간격을 최대 5분까지 늘린다. 조회 결과가 1,000건 이상이면 일부만 보고 판단하지 않고 `HOLD`로 둔다.
+- 요청 한도를 넘으면 서버가 알려 준 시간만큼 기다린다. 권한이 없어 거부된 조회는 해당 Issue만 `HOLD`로 둔다. 모든 프로젝트를 조회하지 못하면 확인 간격을 최대 5분까지 늘린다. 조회 결과가 1,000건 이상이면 일부만 보고 판단하지 않고 `HOLD`로 둔다. Mission은 자신의 첫 하위 Issue를 만든 뒤 갱신된 `agent:delegated` Issue를 닫힌 것까지 저장소 전체에서 조회하므로, 이 수가 약 1,000건이 되면 `HOLD`가 된다. 오래 걸리는 Mission을 줄이고 Mission을 더 작게 나눈다.
 - 점유 참조는 직접 지우지 않는다. 만료되면 자동으로 넘어간다. 저장소 쓰기 권한이 있는 사람은 점유 참조와 봇 댓글을 지울 수 있으므로 신뢰할 수 있는 사람에게만 권한을 준다.
 
 ## 6. 검증 범위
@@ -144,7 +146,12 @@ python3 -m unittest discover -s tests -p 'test_runner*.py' -v
 PYTHONPATH=. python3 deploy/ghes/smoke.py
 ```
 
-테스트는 가상 API 응답과 루프백 서버, 실제 Git, 로컬 Docker의 Python 대역을 사용한다. 전체 흐름의 모든 GitHub 쓰기 직전과 직후에 러너를 강제 종료하는 시험과 여러 러너의 동시 실행 시험을 포함한다. Docker 검증에는 로컬 python:3.12-slim 이미지가 필요하다.
+테스트는 가상 API 응답과 루프백 서버, 실제 Git, 로컬 Docker의 Python 대역을 사용한다. 일반 Issue 전체 흐름의 모든 GitHub 쓰기 직전과 직후에 러너를 강제 종료하는 시험과 여러 러너의 동시 실행 시험을 포함한다. Mission은 가상 GitHub와 실제 Git으로 시험한다. Mission의 강제 종료 시험은 시작부터 `agent:needs-review`까지 Mission 자신의 모든 쓰기 직전과 직후를 다루며, 이때 하위 Issue는 시험 코드가 대신 끝낸다. 이 전수 시험의 대상은 하위 Issue가 하나이고 수정 작업이 없는 흐름이다. 하위 Issue의 실행과 수정 흐름은 일부 지점에서만 종료하고, 마지막 리뷰 이후의 쓰기는 다루지 않는다. Docker 검증에는 로컬 python:3.12-slim 이미지가 필요하다.
+
+Mission에는 알려진 한계가 두 가지 있다.
+
+- 하위 Issue를 만들기 직전의 승인 확인과 생성 요청 사이에 중지하면 그 Issue 하나는 만들어질 수 있다. Mission이 중지된 동안 실행되지는 않는다.
+- 러너는 병합 직전에 PR의 대상 브랜치를 다시 확인하지만, GitHub의 병합 API에는 대상 브랜치를 고정하는 방법이 없다. 확인과 병합 사이에 누가 대상을 바꾸면 막지 못한다. 진행 중인 PR의 대상 브랜치는 바꾸지 않는다.
 
 **실제 GHES와 모델에서는 아직 확인하지 않았다.** 첫 게시는 승인된 비민감 샘플 저장소에서 다음을 확인하며 진행한다.
 
@@ -152,3 +159,4 @@ PYTHONPATH=. python3 deploy/ghes/smoke.py
 - 선행 관계 조회에 필요한 PAT 권한
 - Draft 해제와 병합 API, 브랜치 보호 규칙과의 조합
 - OpenCode가 지침대로 응답 파일을 만드는지, 자동 승인과 자동 병합 판단이 적절한지. 처음에는 `auto_approve`와 `auto_merge`를 `false`로 두고 시작하기를 권한다.
+- Mission을 쓴다면 봇이 Issue를 만들 수 있는지, 에이전트가 작업을 알맞게 나누는지. 처음에는 `max_children`을 2~3으로 작게 두기를 권한다.

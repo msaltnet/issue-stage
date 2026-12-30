@@ -13,8 +13,8 @@
 ## Two operating scenarios
 
 - **Issue Mode:** 이미 승인된 구체적 Issue를 구현하고 독립 Reviewer·UT/E2E/Docs 검증을 통과시켜, 사람의 정확한 SHA 승인 또는 위임된 병합 후 Done.
-- **Mission Mode:** 상위 Mission Issue에서 PRD/TRD/검증 방법/선행 관계를 먼저 작성·독립 검토하고 **Director가 버전별 Design Gate를 승인**한 뒤에만 하위 Issue 구현을 허용. 한 번의 긴 세션이 아니라 제한된 CI Run을 연속 실행하며 매번 전체 상태를 재평가한다.
-- Mission의 Child Issue는 Issue Mode와 같은 위임 조건을 만족할 때만 자동 병합한다. Mission 설계와 최종 통합 승인은 사람이 유지한다. 미병합 선행 코드 위에서 후속 개발하려면 승인된 격리 통합 브랜치/Stacked PR 전략이 먼저 있어야 하고, Mission의 최종 통합 SHA는 별도 전체 QA를 통과해야 한다.
+- **Mission Mode:** 목표·Scope·완료 조건을 구체화한 Mission Issue 하나로 여러 하위 Issue를 진행. **Design Gate는 등록된 승인자가 그 Issue에 `human:ready`와 `human:mission`을 붙이는 것**이며, 그 전에는 하위 Issue를 만들지 않는다. 하위 Issue는 Mission Scope와 운영자가 정한 `max_children` 안에서 에이전트가 제안하고 러너가 검증해 만든다. 에이전트가 직접 등록하지 않는다. 한 번의 긴 세션이 아니라 제한된 실행을 이어 가며 매번 전체 상태를 재평가한다.
+- 하위 Issue의 결과는 Mission Issue의 작업 브랜치에만 모은다. Issue Mode와 같은 위임 조건을 만족할 때만 그 브랜치에 자동 병합한다. 통합 SHA는 별도로 전체 QA를 통과해야 하고, **기준 브랜치로 보내는 최종 승인·병합과 배포는 항상 사람이 한다.**
 - [사용 시나리오](docs/use-cases.md), [실제 사용 가이드](docs/getting-started.md), [Mission 계약](docs/mission-mode.md).
 
 ## 구현 원칙
@@ -31,4 +31,4 @@
 
 ## 현재 기준선
 
-현재 기준선은 설계, 템플릿, M1 읽기 전용 CLI, M2 모의 실행이다. GHES 폴링 러너는 가상 GitHub와 로컬 Docker로 검증했으며 실제 GHES와 모델에서는 확인 전이다.
+현재 기준선은 설계, 템플릿, M1 읽기 전용 CLI, M2 모의 실행이다. GHES 폴링 러너는 가상 GitHub와 로컬 Docker로 검증했다. Mission Issue는 가상 GitHub와 실제 Git으로만 검증했다. 둘 다 실제 GHES와 모델에서는 확인 전이다.

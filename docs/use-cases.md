@@ -6,14 +6,14 @@
 
 | | **Issue Mode** | **Mission Mode** |
 | --- | --- | --- |
-| Input | A scoped bugfix, enhancement, refactor, or quality Issue | A product/feature outcome that needs requirements and design |
-| Unit of work | One approved Issue and its PR/evidence | One parent Mission Issue, approved design docs, a dependency-ordered set of child Issues |
-| Director decides | Goal, Scope, ACs, priority, budget, exact-commit merge approval | Mission outcome, design/plan approval, authorized task set, budget, integration acceptance and final merge |
-| Orchestration | Decide the next stage for one Issue on each execution | Decide the next eligible child Issue/phase from current Mission plan and fresh Git state |
-| Execution | Implement → Review → UT/E2E/Docs fan-out → Verified | Discover → Design → Approve plan → Repeated Issue Mode on dependency graph → Integrate & Verify |
-| Time horizon | One or several bounded CI executions | Many bounded executions over a night or multiple nights |
-| Output | Draft PR with AC-mapped same-SHA evidence | Design PR(s), Issue plan, integrated candidate, final Mission evidence & morning brief |
-| Done | Human-approved or [delegated](quality-gates.md#위임된-병합) merge confirmed | Mission integration gate + human-approved final merge confirmed |
+| Input | A scoped bugfix, enhancement, refactor, or quality Issue | An outcome that needs several pull requests, described in one Issue |
+| Unit of work | One approved Issue and its PR/evidence | One Mission Issue and the child Issues the agent creates for it |
+| Director decides | Goal, Scope, ACs, priority, budget, exact-commit merge approval | Outcome, overall Scope, integration ACs, design decisions, child Issue limit, final approval and merge |
+| Orchestration | Decide the next stage for one Issue on each execution | When no child is open, decide the next child Issues from the Mission text and the merged code |
+| Execution | Implement → Review → UT/E2E/Docs fan-out → Verified | Approve Mission Issue → repeated Issue Mode on the Mission branch → verify the combined result |
+| Time horizon | One or several bounded CI executions | Many bounded executions, over several days if needed |
+| Output | Draft PR with AC-mapped same-SHA evidence | Child Issues and PRs, and one Draft PR with the combined change |
+| Done | Human-approved or [delegated](quality-gates.md#위임된-병합) merge confirmed | Integration gate passed and a person's final merge confirmed |
 
 **Common contract:** Issue/PR/CI/Docs are the durable record; each execution re-reads them, runs one bounded step and writes a run summary. Agents suggest tasks and produce artifacts; deterministic policy and human approvals authorize execution and transitions.
 
@@ -31,20 +31,19 @@ Example: "An API returns a wrong validation error for an invalid request."
 
 **Acceptance:** A single unverified/missing result cannot promote the Issue. The Agent cannot mark its own output Done.
 
-## Scenario B — Mission Mode: design carefully, then build over a night
+## Scenario B — Mission Mode: approve once, review the combined result
 
-Example: "Create a usable natural-language photo-search feature for an existing app."
+Example: "Users can download their search results as a CSV file."
 
-1. **Create Mission Idea**: parent Issue using [Mission Template](../templates/mission.md) with outcome, constraints, target repos, success evidence and night budget. A short, vague goal **is not an authorization to implement**.
-2. **Discover and Design**: separate Planning/Architecture/Research roles propose requirements, PRD, TRD, data contracts, risks, alternatives, test strategy, acceptance criteria and a task dependency graph. Store reviewed durable design in Docs through PRs, not transient agent chat.
-3. **Design Gate**: an independent reviewer checks feasibility, completeness, safety, operability and verifiability; Director approves **versioned design + scope + child Issue plan + execution limits**. Until approved, the Mission remains in planning and no code-writing child work starts.
-4. **Prepare children**: create approved child Issues, each with Scope/AC, a designated verification approach and dependency references. An agent may propose additional children, but such a proposal is not automatically executable.
-5. **Night Loop**: on **each bounded CI execution**, reload parent Mission + approved plan + child Issues + PRs + Checks + Docs and capacity; pick the next dependency-ready child. Independent child Issues may run in parallel; dependent ones run sequentially. Record a per-run summary and a cumulative Mission progress update.
-6. **Unmerged dependency handling**: a verified child is **not** automatically merged unless the project allows delegated merges. A successor may use its pinned, verified candidate only via an **explicitly approved isolated integration strategy** (e.g., a Mission integration branch / stacked draft PRs), with one writer and fresh checks. Without a verified integration strategy it must WAIT; do not pretend unmerged code is already on the protected base branch.
-7. **Integrate and verify**: individual child PASS is insufficient. Run full Mission-level UT/E2E/Docs, independent integration review and end-to-end acceptance on the **final combined SHA**. Changing the combined SHA invalidates the previous Mission-level checks.
-8. **Morning Brief / Delivery**: show design decisions, child status, implemented behavior, exact commit(s), tests/evidence, risks and blocked decisions. Director approves the precise delivery version and merge; only then Mission → Done.
+1. **Write the Mission Issue**: use the [Mission template](../templates/mission.md). Goal, the files the whole Mission may change, ACs for the combined result, non-goals and design decisions. Clarify until an agent could split the work without asking back.
+2. **Design Gate**: a registered approver adds `human:mission` and `human:ready` to that Issue. Without this no child Issue is created. A later change to the text needs a new approval.
+3. **Plan**: the agent outlines how it would split the work and decides whether an approver must confirm the plan first.
+4. **Child Issues**: the agent proposes only work that can start now, and the runner validates and creates it inside the Mission Scope and the operator's `max_children`. Each child runs in Issue Mode and merges into the Mission branch, not into the base branch. When all are closed, the agent looks at the merged code and decides what is next.
+5. **Questions**: a child that needs a person waits with `agent:planned`, `agent:needs-review`, or `agent:checked` when [a person has to merge it](label-approval.md#하위-issue). The Mission waits with it.
+6. **Integrate and verify**: passing children are not enough. UT/E2E/Docs and an agent review run again on the **combined SHA**. Failures and requested changes become new child Issues. A new SHA invalidates the earlier results.
+7. **Final decision**: the configured reviewer approves the exact combined SHA and a person merges it. The runner never merges this PR, whatever `auto_merge` says. Only then Mission → Done. Deployment is a separate human decision.
 
-**Acceptance:** Night work yields a verifiable integrated deliverable or a truthful checkpoint/report (never an unsupported claim of a completed product). The Mission remains incomplete when a mandatory child, design gate or integration check is missing.
+**Acceptance:** The result is a verified combined change waiting for a person, or a stopped Mission with the reason in a comment. It is never a claim of completion without that evidence.
 
 ## Shared Issue stage & verification state
 
@@ -59,8 +58,8 @@ UT/E2E/Docs are **three independent verification outcomes**, not three sequentia
 ## Why both modes use the same engine
 
 - One approval model and one evidence-first Definition of Done.
-- The Mission coordinator only selects **which child Issue or phase is next**; the Issue state machine still determines how that child becomes Verified.
-- A Mission is a **parent Issue plus Git documents and linked child Issues**, not a new persistent Task DB or bespoke agent framework.
+- A Mission only decides **which child Issues to create next**; the Issue state machine still determines how each child becomes Verified.
+- A Mission is a **parent Issue plus linked child Issues**, not a new persistent Task DB or bespoke agent framework.
 - Git Issues/PRs/CI/Docs preserve state across process termination; long-running work consists of many bounded, repeatable executions.
 
 See [Getting Started](getting-started.md), [Mission execution contract](mission-mode.md), [Quality Gates](quality-gates.md) and [Night Shift](night-shift.md).

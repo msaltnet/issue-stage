@@ -11,7 +11,7 @@
 ## 두 사용 시나리오의 전달 계획
 
 - **Issue Mode:** M1~M6에서 승인된 개별 Issue → CI Agent → 리뷰 → UT/E2E/Docs Fan-in → PR/아침 보고를 완성.
-- **Mission Mode:** M7~M9에서 상위 Mission의 PRD/TRD·Design Gate, 승인 Child DAG·긴 야간 순차 실행, 최종 통합 품질 게이트를 추가. 별도 서버/Task DB 없이 기존 Issue Stage 엔진을 재사용한다.
+- **Mission Mode:** M7~M9에서 승인된 Mission Issue, 에이전트가 만드는 하위 Issue의 연속 실행, 최종 통합 품질 게이트를 추가. 별도 서버/Task DB 없이 기존 GHES 러너를 재사용한다.
 
 [시나리오](use-cases.md) · [Mission 실행 계약](mission-mode.md) · [사용 방법](getting-started.md)
 
@@ -26,9 +26,9 @@
 | **M4 — Concurrent Multi-project** | 중앙 Dispatcher, 전역/Repo/Issue 동시성·Model quota, 격리 Job, 실패 복구 | 서로 다른 3개 Repo에서 실제 **동시** 개발/검증; 한 Issue 중복 Writer 0, 한 프로젝트 실패 시 다른 작업 진행 |
 | **M5 — Autonomous Night Shift** | 예약 실행, 모델·CI 가용 용량 확인, 우선 서비스 보호, 안전한 중지·재개 | 야간 승인 Task 실행, 부하 상승 시 신규 실행 차단, 오전 Run Summary 확인 |
 | **M6 — Director Review UX** | Issue/PR/CI 기반 Morning Brief, 승인 대기·Blocked·품질 개선 비교 | Director가 여러 프로젝트의 검증 진척과 정확한 SHA 승인 대상만 빠르게 확인 |
-| **M7 — Mission Design Gate** | 상위 Mission Issue, PRD/TRD/테스트 전략, 독립 설계 리뷰와 Director 승인, Child Issue 계획 | 미승인 Mission에서 코드 실행 0, 승인 버전·하위 DAG를 재현 가능 |
-| **M8 — Mission Long Night Loop** | Mission/Child 최신 상태 기반 순차 실행, 독립 Child 병렬, 체크포인트와 중단/재개, 승인 격리 통합 전략 | CI 세션을 여러 번 종료/재시작해도 계획된 Child 진척 재구성; 무승인 새 Task 0 |
-| **M9 — Mission Integration Verification** | 최종 통합 SHA의 Mission AC, UT/E2E/Docs Fan-in, 독립 통합 리뷰, 아침 결과·인간 최종 승인 | Child PASS만으로 Mission Done 0; 통합 SHA 전체 게이트 PASS만 Verified |
+| **M7 — Mission Design Gate** | 구체화된 Mission Issue와 승인자의 `human:ready`·`human:mission`, 본문이 바뀌면 재승인 | 미승인 Mission에서 하위 Issue 생성과 코드 실행 0 |
+| **M8 — Mission Long Night Loop** | Mission 브랜치의 현재 코드를 보고 다음 하위 Issue 생성, 하위마다 Issue Mode 진행, 중지·재개 | 러너를 여러 번 종료/재시작해도 GitHub만으로 진척 재구성, 하위 Issue 중복 생성 0; Mission Scope·`max_children` 밖의 새 Task 0 |
+| **M9 — Mission Integration Verification** | 최종 통합 SHA의 Mission AC, UT/E2E/Docs Fan-in, 분리된 에이전트의 통합 리뷰, 사람의 최종 승인과 병합 | Child PASS만으로 Mission Done 0; 통합 SHA 전체 게이트 PASS만 Verified |
 
 ### 병렬 검증 게이트 — 반드시 구현 및 검증
 
@@ -80,3 +80,5 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 [M4 파일럿](m4.md)은 단일 표준 러너에서 임시 Git 저장소 세 개로 동시성과 실패 격리를 검증한다. 공유 디렉터리에서 독립 프로세스의 작성자·모델·검증 슬롯 한도를 검사한다. 단일 러너에서 배치별 경과 시간, CPU 시간과 프로세스별 최대 상주 메모리를 기록한다. 별도 표준 러너 세 대에 가상 프로젝트를 하나씩 배정하고 결과를 취합하는 실험도 제공한다. 호스트 간 전역 잠금과 실제 작성자 동시성 및 운영 할당량 검증은 후속 범위다.
 
 [Issue Mode MVP](issue-mode-mvp.md)에서 M5의 한정된 실행 시간대와 부하 조건, M6의 가상 후보별 독립 증거 및 실제 Issue Stage PR의 읽기 전용 목록을 검증한다. 운영 환경의 M4~M6 완료 판정은 별개다.
+
+**M7~M9는 [GHES 러너](ghes-runner.md)의 Mission Issue로 구현했고, 가상 GitHub와 실제 Git으로만 검증했다.** 실제 GHES와 모델에서의 확인이 남아 있어 마일스톤 완료로 판정하지 않는다. 설계 PR 작성, 아침 보고 자동 작성, 토큰 예산은 구현하지 않았다. 대화로 Issue를 작성하는 스킬은 [개선안](mission-issue-proposal.md#issue-작성-스킬)의 다음 단계다.

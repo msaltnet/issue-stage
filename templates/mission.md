@@ -1,84 +1,40 @@
-# Mission — outcome, reviewed design, approved execution plan
+# Mission Issue 양식
 
-> Parent **Git Issue** template for **Mission Mode**. It is a draft until the Director approves its **exact** design and plan revision. Use public-safe examples in the reference repository and keep private material in its authorized environment.
+여러 PR로 나누어야 하는 목표를 Issue 하나로 맡길 때 씁니다. PR 하나로 검토할 수 있는 작업이면 [일반 Issue](../docs/label-approval.md#요청자용-issue-본문-예시)로 충분합니다.
 
-## 1. Outcome / Why
+아래 예시를 고쳐 Issue 본문으로 쓰세요. 앞의 세 제목은 이름을 바꾸지 않습니다.
 
-- Mission name: [feature or product]
-- User outcome: [what the user will actually be able to do]
-- Key scenario: [specific end-to-end demonstration]
-- Success metric: [observable value and acceptance threshold]
-- Target project repositories: [allowlisted approved repos only]
+```markdown
+## Goal
+사용자가 검색 결과를 CSV 파일로 내려받을 수 있다. 검색 조건을 바꾼 뒤 내려받으면 화면에 보이는 행과 같은 행이 파일에 들어 있다.
 
-## 2. Constraints / Non-goals
+## Scope
+- src/export.py
+- src/api.py
 
-- Current system and assumptions: [non-secret summary]
-- Allowed code areas / repos: [paths and ownership]
-- Excluded scope: [what the agents must not do]
-- Security, privacy, performance, compatibility and accessibility constraints: [checkable criteria]
+## Acceptance Criteria
+- AC-1: 다운로드 API가 검색 조건에 맞는 행만 CSV로 반환한다.
+- AC-2: 쉼표와 줄바꿈이 있는 값도 CSV로 읽으면 원래 값과 같다.
+- AC-3: 검색 결과가 없으면 제목 행만 있는 파일을 반환한다.
 
-## 3. Mission Acceptance Criteria (product-level)
+## Non-goals
+- 엑셀 형식은 지원하지 않는다.
+- 화면의 버튼은 이 Mission에서 만들지 않는다.
 
-| ID | Product outcome / constraint | How to verify on FINAL combined SHA |
-| --- | --- | --- |
-| M-AC-1 | [actual end-user behavior] | [end-to-end scenario/test] |
-| M-AC-2 | [compatibility / performance] | [contract/benchmark on pinned environment] |
-| M-AC-3 | [documentation / operational readiness] | [Doc check, example command, independent review] |
+## Decisions
+- 공개 API에 `GET /export`를 추가한다. 기존 API의 응답은 바꾸지 않는다.
+- 문자 인코딩은 UTF-8이다.
+```
 
-**Passing child Issue tests alone does not satisfy Mission acceptance.**
+## 작성할 때 확인할 것
 
-## 4. Design PRs & review
+| 항목 | 기준 |
+| --- | --- |
+| Goal | 사용자가 얻는 결과와 대표 사용 장면을 적습니다. |
+| Scope | **Mission 전체가 바꿀 수 있는 파일의 한계**입니다. 하위 작업에 필요한 파일을 모두 정확한 경로로 적습니다. 프로젝트의 `allowed_files` 밖이면 진행하지 않습니다. |
+| Acceptance Criteria | 하위 작업 하나가 아니라 **합친 결과**에서 확인할 조건입니다. 프로젝트에 이미 있는 검사로 확인할 수 있어야 합니다. |
+| 제외 범위와 결정 | 하지 않을 일과 이미 내린 설계 결정을 적습니다. API·데이터 형식·의존성·권한을 바꿔야 하면 그 변경을 분명히 적으세요. [하위 작업이 사람에게 다시 묻는 기준](../docs/label-approval.md#하위-issue)이 달라집니다. |
 
-- PRD/requirements document PR + revision: [link/SHA]
-- TRD/architecture/interface contract PR + revision: [link/SHA]
-- Test & integration strategy PR + revision: [link/SHA]
-- Risks and alternative choices: [link]
-- Independent design reviewer / result: [who, what, review SHA]
-- **Design Gate: PENDING until independent review and Director approval**
+에이전트가 되묻지 않고 작업을 나눌 수 있으면 충분합니다. 하위 작업 목록은 적지 않아도 됩니다. 에이전트가 앞 작업의 결과를 보고 정합니다.
 
-## 5. Child Issue Plan (dependency graph)
-
-| Child | Goal / allowed scope | Depends on | Required gate | Priority |
-| --- | --- | --- | --- | --- |
-| #101 | [index/core] | none | Verified | high |
-| #102 | [API] | #101 | Verified + approved integration ref | high |
-| #103 | [UI] | #102 | Verified + approved integration ref | medium |
-
-- Parallel-safe tasks: [which can run together without same-files/repo collisions]
-- Integration strategy: [approved mission branch / stacked Draft PRs / WAIT until decided]
-- Unapproved proposed follow-up Issues: [proposal only; not automatically executable]
-
-## 6. Night & resource envelope
-
-- Approved nightly window / timezone: [or no night operation]
-- Max CI active jobs / per-model concurrency: [limits]
-- Max execution attempts, time and tokens: [hard bounds]
-- Capacity policy and stop/hold behavior: [config / evidence]
-- Recovery plan after interruption: [read current Issue/PR/CI, do not replay writes blindly]
-
-## 7. Human authorization (exact version)
-
-- Director / authenticated identity: [record]
-- Approved parent Issue revision digest: [digest]
-- Approved PRD/TRD/test plan SHA(s): [SHAs]
-- Approved child Issue list / graph and integration ref policy: [digest]
-- Approved Scope, budget, allowed model/CI environment: [versioned record]
-- Approval timestamp / expiry: [record]
-
-**No design approval means no executable child work.** New Scope, added children, changed acceptance criteria or widened security permissions require a new human authorization.
-
-## 8. Progress & final delivery
-
-- Design phase: [Idea / Designing / Plan Approved]
-- Execution status: [Executing / Blocked / Paused / Integration Verification]
-- Latest Mission checkpoint: [linked run reports]
-- Integrated candidate PR and exact SHA: [link / SHA]
-- Integration review: [PASS / FAIL / PENDING + evidence]
-- UT Verified: [PASS / FAIL / PENDING + check on FINAL SHA]
-- E2E Verified: [PASS / FAIL / PENDING + check on FINAL SHA]
-- Doc Verified: [PASS / FAIL / PENDING + check on FINAL SHA]
-- Director's approval of precise delivery SHA: [pending / granted]
-- Confirmed merge(s): [refs or pending]
-- Mission Stage: [Verified only after all required integration gates; Done only after approved merge]
-
-Store individual runs as child Issue comments / CI artifacts. Summarize durable progress in the parent Mission using [Mission Report](mission-report.md).
+등록한 뒤 승인자가 라벨을 붙이는 순서와 이후의 진행은 [Mission Issue 안내](../docs/label-approval.md#mission-issue)를 따릅니다.

@@ -1,5 +1,6 @@
 """Move one Issue forward. Every decision is computed from GitHub, never from local files."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from functools import cached_property
 from pathlib import Path
 import re
@@ -11,9 +12,10 @@ from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.parse import quote
 
+from . import mission
 from .api import Backoff, pages, revision
-from .labels import (APPROVED, AUTO_APPROVED, AUTO_MERGE, BLOCKED, CHECKED, DONE, History, MANAGED,
-                     NEEDS_REVIEW, PLANNED, STOPS, VERIFYING, WAITING, WORKING, contract, names, satisfied)
+from .labels import (APPROVED, AUTO_APPROVED, AUTO_MERGE, BLOCKED, CHECKED, DELEGATED, DONE, History, MANAGED,
+                     MISSION, NEEDS_REVIEW, PLANNED, STOPS, VERIFYING, WAITING, WORKING, contract, names, satisfied)
 from .config import READY
 from .records import parse, plain, render
 from .workspace import JobFailed, Moved, Workspace, prompt_version
@@ -31,6 +33,10 @@ STEPS = 20
 DIFF_LIMIT = 400_000
 CI_GRACE = 600
 CI_SETTLE = 90
+# The Issue list may lag behind a create by this much.
+CHILD_SETTLE = 60
+# Children recorded under one budget that may never show up before a person has to look.
+ORPHANS = 3
 OWNERS = {WAITING: "선행 Issue 담당자", PLANNED: "승인자", WORKING: "러너", VERIFYING: "러너",
           NEEDS_REVIEW: "PR 리뷰어", CHECKED: "병합 담당자", DONE: "없음", BLOCKED: "댓글에 적힌 담당자"}
 REASONS = {
@@ -44,6 +50,13 @@ REASONS = {
     "scope": "PR에 승인되지 않은 파일 변경이 있습니다. 담당자가 해당 변경을 되돌려 주세요.",
     "conflict": "허용된 파일 밖에서 기준 브랜치와 충돌했습니다. 담당자가 해결해 주세요.",
     "dependency": "선행 Issue가 완료되지 않은 채 닫혔거나 순서가 순환합니다. 담당자가 blocked by 관계를 고쳐 주세요.",
+    "mission_label": "`human:mission`을 등록된 승인자가 붙이지 않았습니다. 승인자가 뗐다가 다시 붙여 주세요.",
+    "mission_off": "이 프로젝트는 Mission을 허용하지 않습니다. 운영자가 `max_children`을 설정해 주세요.",
+    "children": "하위 Issue 한도를 모두 썼습니다. 승인자가 진행 상황을 확인하고 계속할지 결정해 주세요.",
+    "delegation": "에이전트가 다음 작업을 정하지 못했거나 승인 범위를 벗어난 작업을 제안했습니다. 담당자가 Mission 본문과 하위 Issue를 확인해 주세요.",
+    "create": "하위 Issue를 만들지 못했거나, 만들었지만 목록에서 찾을 수 없습니다. 운영자가 봇이 라벨을 붙여 Issue를 만들 수 있는지 확인해 주세요.",
+    "mission_conflict": "Mission 브랜치가 기준 브랜치와 충돌했습니다. 담당자가 Mission 브랜치에서 충돌을 해결해 push해 주세요.",
+    "child_changed": "하위 Issue가 Mission이 승인한 내용과 다릅니다. 등록된 뒤 본문이 바뀌었거나 Mission Scope 밖의 파일을 포함합니다. 되돌리거나 이 Issue를 닫아 주세요.",
 }
 
 
@@ -51,20 +64,98 @@ class Unsettled(Exception):
     """GitHub is changing under us. Look again next cycle without calling it an error."""
 
 
+class Registering(Unsettled):
+    """A Mission recorded a child that has not appeared yet, which is no fault of anyone."""
+
+
+class NotAnIssue(InvalidSnapshot):
+    """The number belongs to a pull request."""
+
+
 class Stop(Exception):
     """Finish this turn with the given status."""
 
 
+def outcome(issue):
+    return "open" if issue["state"] == "open" else "done" if satisfied(issue) else "abandoned"
+
+
+def lineage(issue, labels):
+    """(Mission number, child key) an Issue claims to belong to. Anyone can write one, so it grants nothing."""
+    return mission.link(issue) if DELEGATED in labels else None
+
+
+def holds(issue, f):
+    """The state, text and labels that f was judged by still stand."""
+    labels = names(issue)
+    granted = getattr(f, "grant", None)
+    claimed = lineage(issue, labels)
+    return (labels.isdisjoint(STOPS) and issue["state"] == "open" and revision(issue) == f.revision
+            and claimed == f.claimed and (f.link or READY in labels and (MISSION in labels) == f.mission)
+            and not (granted and not granted.auto and APPROVED not in labels))
+
+
 class Facts:
-    """One lazily read view of an Issue. Discard it after every write."""
-    def __init__(self, task):
+    """One lazily read view of an Issue. Discard it after every write.
+
+    linked=False reads a Mission for its child: links are not followed, so they cannot form a chain or a loop.
+    """
+    def __init__(self, task, linked=True):
         self.task, self.api = task, task.api
         self.issue = self.api(task.path)
-        require("pull_request" not in self.issue and str(self.issue["number"]) == task.number, "issue")
+        if "pull_request" in self.issue:
+            raise NotAnIssue("issue")
+        require(str(self.issue["number"]) == task.number, "issue")
         self.labels = names(self.issue)
         self.stopped = not self.labels.isdisjoint(STOPS)
-        self.assigned = self.issue["state"] == "open" and READY in self.labels
         self.revision = revision(self.issue)
+        self.claimed = lineage(self.issue, self.labels)
+        self.link = self.claimed if linked else None
+        # The bot creates nothing but children. Text and labels can be edited but the author cannot, so an Issue of
+        # ours without a valid link is a damaged child, never other work.
+        self.stray = not self.claimed and (self.issue.get("user") or {}).get("login", "").lower() == task.bot.lower()
+        # A child never hands out work itself, whichever way it is read.
+        self.mission = MISSION in self.labels and not self.claimed and not self.stray
+        # The task keeps these: every check of where a PR merges compares against them.
+        task.parent = self.link[0] if self.link else None
+        task.base = "issue-stage/" + task.parent if self.link else task.project["base"]
+        self.assigned = self.issue["state"] == "open" and bool(self.entry if self.link else READY in self.labels)
+
+    @cached_property
+    def parent(self):
+        """The Mission a child names."""
+        return Facts(Task(self.task.ctx, self.task.project, self.link[0]), linked=False)
+
+    @cached_property
+    def entry(self):
+        """The Mission's own record of this very Issue. Raises Registering while the Mission is still registering."""
+        try:
+            rows = self.parent.children
+        except NotAnIssue:
+            return None
+        except HTTPError as error:
+            if error.code not in (404, 410):
+                raise
+            return None
+        return next((row for row in rows if row["record"]["key"] == self.link[1]
+                     and str(row["issue"]["number"]) == self.task.number), None)
+
+    @cached_property
+    def sponsor(self):
+        """What the Mission lends its child right now, or None."""
+        return self.parent.task.backing(self.parent) if self.link else None
+
+    @cached_property
+    def backed(self):
+        """An approver stands behind this assignment, directly or through the Mission."""
+        if self.link:
+            return bool(self.sponsor)
+        return self.history.approver(self.ready, self.task.policy, self.task.bot)
+
+    @cached_property
+    def basis(self):
+        """The text an agent judges. A child is judged against its Mission too."""
+        return digest([self.revision, self.sponsor["revision"]]) if self.link else self.revision
 
     @cached_property
     def history(self):
@@ -72,6 +163,8 @@ class Facts:
 
     @cached_property
     def ready(self):
+        if self.link:
+            return dict(id=self.entry["record"]["id"], created_at=self.entry["record"]["created"])
         return self.history.latest[READY]
 
     @cached_property
@@ -133,7 +226,7 @@ class Facts:
             return False
         if self.head:
             # Reusing the branch would lose the objections on that PR, so it has to be deleted first.
-            known = max((row["pr"] for row in self.of("start")), default=0)
+            known = max((row["pr"] for row in self.of("branch" if self.mission else "start")), default=0)
             return max(p["number"] for p in closed) > known
         resumed = max([self.ready["created_at"]] + [row["created_at"] for row in self.history.unblocks])
         return max(p["closed_at"] for p in closed) >= resumed
@@ -148,6 +241,65 @@ class Facts:
         text = "\n".join(row["commit"]["message"] for row in self.comparison["commits"])
         lines = set(text.splitlines())
         return [row for row in self.of("start") if TRAILER + row["run"] in lines]
+
+    @cached_property
+    def registered(self):
+        """Issues the bot created for this Mission, by the key in their record."""
+        records = self.of("child")
+        if not records:
+            return {}
+        found = {}
+        # Each child was created after its record, so older Missions drop out of the list. The extra minute keeps
+        # a child whose times differ slightly from those of its record.
+        since = datetime.strptime(records[0]["created"], "%Y-%m-%dT%H:%M:%SZ") - timedelta(seconds=60)
+        for issue in pages(self.api, self.task.at("issues?state=all&sort=created&direction=asc&labels="
+                                                  + quote(DELEGATED, safe="") + "&since="
+                                                  + quote(since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe=""))):
+            parent, key = mission.link(issue) or (None, None)
+            if ("pull_request" not in issue and parent == self.task.number
+                    and (issue["user"] or {}).get("login", "").lower() == self.task.bot.lower()
+                    and (key not in found or issue["number"] < found[key]["number"])):
+                found[key] = issue
+        if any(row["key"] not in found and self.task.ctx.age(row["created"]) < CHILD_SETTLE for row in records):
+            raise Registering()
+        return found
+
+    @cached_property
+    def children(self):
+        """Registered Issues with their records, in the order they were recorded."""
+        return [dict(record=row, issue=self.registered[row["key"]]) for row in self.of("child")
+                if row["key"] in self.registered]
+
+    @cached_property
+    def orphans(self):
+        """Records whose Issue never appeared: the runner died, the create failed or the Issue lost its label."""
+        return [row for row in self.of("child") if row["key"] not in self.registered]
+
+    @cached_property
+    def answered(self):
+        """Human reviews that already led to more work."""
+        if not self.mission:
+            return {row["review"] for row in self.finished}
+        batches = {}
+        for child in self.children:
+            batches.setdefault(child["record"]["batch"], []).append(child)
+        # A batch cut short or partly given up covers only some of what the review asked for.
+        return {rows[0]["record"]["review"] for rows in batches.values()
+                if len(rows) == rows[0]["record"]["size"] and all(outcome(c["issue"]) != "abandoned" for c in rows)}
+
+    @cached_property
+    def requested(self):
+        """The configured reviewer's request for changes that nothing has answered yet."""
+        if self.human and self.human["state"] == "CHANGES_REQUESTED" and self.human["id"] not in self.answered:
+            return self.human["id"]
+        return None
+
+    @cached_property
+    def failures(self):
+        """Integration checks that failed on this very head. Lifting a block asks to check it again."""
+        rows = [row for row in self.of("checks") if row["head"] == self.head
+                and row["unblock"] == self.unblock] if self.mission else []
+        return rows[-1]["failed"] if rows else []
 
     @cached_property
     def changed(self):
@@ -176,7 +328,7 @@ class Facts:
     def verdict(self):
         rows = [row for row in parse(pages(self.api, self.task.at(f"issues/{self.pr['number']}/comments")),
                                      self.task.bot)
-                if row["type"] == "review" and row["head"] == self.head and row["revision"] == self.revision]
+                if row["type"] == "review" and row["head"] == self.head and row["revision"] == self.basis]
         return rows[-1] if rows else None
 
     @cached_property
@@ -229,7 +381,7 @@ class Task:
         self.ctx, self.project, self.number = ctx, project, number
         self.config, self.api = ctx.config, ctx.api
         self.policy = project["label_approval"]
-        self.repo, self.base = project["repo"], project["base"]
+        self.repo, self.base, self.parent = project["repo"], project["base"], None
         self.branch = "issue-stage/" + number
         self.bot = self.config["github"]["bot"]
         self.path = f"{self.repo}/issues/{number}"
@@ -255,16 +407,25 @@ class Task:
             return Decision(DONE, "finish", extras=f.labels & {AUTO_APPROVED, AUTO_MERGE})
         if BLOCKED in f.labels or f.must_block:
             return Decision(BLOCKED, extras=f.labels & {AUTO_APPROVED})
+        if f.link and not f.sponsor:
+            return Decision(None, status="SUSPENDED")
         try:
             return self.progress(f)
         except Stop as reason:
             return Decision(BLOCKED, "block", reason=str(reason), detail="")
 
     def progress(self, f):
+        if f.stray:
+            raise Stop("child_changed")
         try:
             task = f.contract = contract(f.issue, self.policy)
         except InvalidSnapshot as error:
             return Decision(BLOCKED, "block", reason="contract", detail=str(error))
+        if f.mission:
+            return self.steer(f, task)
+        if f.link and (f.entry["record"]["revision"] != self.original(f.issue)
+                       or not set(task["files"]) <= set(f.sponsor["files"])):
+            raise Stop("child_changed")
         if f.rejected:
             raise Stop("pr_closed")
         if f.head and not f.finished:
@@ -292,6 +453,83 @@ class Task:
 
         if not f.head or f.finished[-1]["revision"] != task["revision"]:
             return implement("implement" if not f.head else "rework")
+        return self.pull(f, task, extras, implement, merge=True)
+
+    def original(self, issue):
+        """What a child's record holds. GitHub's editor saves CRLF, which would make a restored text look changed."""
+        return digest([issue["title"], (issue["body"] or "").replace("\r\n", "\n")])
+
+    def commissioned(self, f):
+        """Only an approver can let the agent create Issues."""
+        marked = f.history.latest.get(MISSION, {})
+        return marked.get("event") == "labeled" and f.history.approver(marked, self.policy, self.bot)
+
+    def sanction(self, f):
+        """The Mission's plan and the approval it has now. The Mission and its children both rest on this."""
+        if not self.commissioned(f):
+            raise Stop("mission_label")
+        if "max_children" not in self.policy:
+            raise Stop("mission_off")
+        plan = self.plan(f)
+        return plan, plan and self.grant(f, plan)
+
+    def backing(self, f):
+        """What this Mission lends its children, or None while it may not run itself."""
+        if f.stopped or not f.assigned or not f.mission:
+            return None
+        try:
+            task = f.contract = contract(f.issue, self.policy)
+        except InvalidSnapshot:
+            return None
+        try:
+            _, f.grant = self.sanction(f)
+        except Stop:
+            return None
+        return f.grant and dict(files=task["files"], revision=f.revision, title=f.issue["title"],
+                                description=f.issue["body"])
+
+    def steer(self, f, task):
+        """A Mission writes no code. It hands out child Issues until its own criteria are met."""
+        plan, grant = self.sanction(f)
+        if f.rejected:
+            raise Stop("pr_closed")
+        if f.head and not f.of("branch"):
+            raise Stop("foreign_branch")
+        if not f.head and f.blockers:
+            return Decision(WAITING, waiting=f.blockers)
+        if not plan or grant and grant.auto and not f.head and plan["base"] != f.base:
+            return Decision(None, "plan", status="PENDING")
+        f.moved = plan["base"] != f.base
+        if not grant:
+            return Decision(PLANNED)
+        extras = {AUTO_APPROVED} if grant.auto else set()
+        f.grant = grant
+        budget = f"{grant.id}:{f.renewal}"
+        waiting = [f"{self.repo}#{row['issue']['number']}" for row in f.children if row["issue"]["state"] == "open"]
+        if waiting:
+            return Decision(WORKING, status="DELEGATED", extras=extras, waiting=waiting)
+        if f.head and f.comparison["behind_by"]:
+            return Decision(WORKING, "sync", extras=extras)
+
+        def delegate(kind="implement", review=None):
+            # They do not use up max_children, so without this the agent would be asked forever.
+            if sum(row["budget"] == budget for row in f.orphans) >= ORPHANS:
+                raise Stop("create")
+            used = sum(row["record"]["budget"] == budget for row in f.children)
+            return Decision(WORKING, "delegate", extras=extras, kind=kind, review=review, budget=budget,
+                            room=max(0, self.policy["max_children"] - used))
+
+        # Asked before completeness: work that moved the branch may have covered only part of the review.
+        if f.head and f.pr and f.requested:
+            return delegate("rework", f.requested)
+        if f.head and f.failures:
+            return delegate("checks")
+        if not f.head or not any(row["head"] == f.head and row["revision"] == f.revision for row in f.of("complete")):
+            return delegate()
+        return self.pull(f, task, extras, delegate, merge=False)
+
+    def pull(self, f, task, extras, rework, merge):
+        """From a finished branch to its merge. rework(kind, review) asks for more changes."""
         if not f.pr:
             return Decision(WORKING, "open_pr", extras=extras)
         pr = f.pr
@@ -303,19 +541,19 @@ class Task:
         if not f.changed <= set(task["files"]):
             raise Stop("scope")
         human = f.human
-        rejected = human and human["state"] == "CHANGES_REQUESTED"
-        if rejected and not any(row["review"] == human["id"] for row in f.finished):
-            return implement("rework", human["id"])
+        if f.requested:
+            return rework("rework", f.requested)
         if f.comparison["behind_by"]:
-            return Decision(VERIFYING, "sync", extras=extras, implement=implement)
-        if not f.posted("pending", "checks passed"):
+            return Decision(VERIFYING, "sync", extras=extras, implement=rework)
+        # A Mission gets here with a failed head only to try it again, whatever passed before.
+        if not f.posted("pending", "checks passed") or f.mission and f.latest("failure", "checks failed"):
             return Decision(VERIFYING, "check", extras=extras)
         if not f.verdict:
             return Decision(VERIFYING, "review", extras=extras)
         if f.verdict["verdict"] == "changes":
-            return implement("rework")
+            return rework("rework")
         # Once a person has reviewed this PR, the merge is theirs too.
-        if f.verdict["verdict"] == "auto" and self.policy["auto_merge"] and not human and not f.objected:
+        if merge and f.verdict["verdict"] == "auto" and self.policy["auto_merge"] and not human and not f.objected:
             extras |= {AUTO_MERGE}
             if not f.latest("success", "auto review passed"):
                 return Decision(CHECKED, "accept", extras=extras)
@@ -332,8 +570,10 @@ class Task:
 
     def plan_key(self, f):
         """Changing the request, its assignment, a stop or the operator policy needs a new plan."""
+        # A plan to write one change says nothing about handing out several.
         return digest([self.config["github"], self.config["agent"], self.project, self.number, f.contract,
-                       f.ready["id"], f.history.stop])
+                       f.ready["id"], f.history.stop, *(["mission"] if f.mission else []),
+                       *(["child", f.basis] if f.link else [])])
 
     def plan(self, f):
         key = self.plan_key(f)
@@ -345,7 +585,7 @@ class Task:
         if APPROVED in f.labels and f.history.approver(event, self.policy, self.bot) \
                 and plan["created"] < event["created_at"]:
             return SimpleNamespace(id=event["id"], auto=False)
-        if plan["verdict"] == "auto" and self.policy["auto_approve"] and f.history.approver(f.ready, self.policy, self.bot):
+        if plan["verdict"] == "auto" and self.policy["auto_approve"] and f.backed:
             return SimpleNamespace(id=f.ready["id"], auto=True)
         return None
 
@@ -353,7 +593,10 @@ class Task:
         """None when an approver saw exactly this text and asked for it, otherwise why not."""
         if not self.policy["auto_approve"]:
             return "이 프로젝트는 모든 계획을 사람이 승인합니다."
-        if not f.history.approver(f.ready, self.policy, self.bot):
+        if f.link:
+            # Its text is held to the record. Anyone can lift a stop, so that takes an approver.
+            return "이 하위 Issue를 중지한 적이 있어 승인자의 확인이 필요합니다." if f.history.stop else None
+        if not f.backed:
             return "등록된 승인자가 `human:ready`를 붙이지 않았습니다."
         if f.history.stop > f.ready["id"]:
             return "중지한 뒤에 `human:ready`를 다시 붙이지 않았습니다."
@@ -405,10 +648,12 @@ class Task:
             self.lease.release()
 
     def step_head(self, f):
-        return (f.head or f.base) if f.assigned and not f.stopped else ""
+        # The branch of a finished Mission is gone, and a suspended child needs neither.
+        return (f.head or f.base) if f.assigned and not f.stopped and (f.sponsor or not f.link) else ""
 
     def report(self, f, d):
-        fields = dict(stage=d.stage, status=d.status, action=d.action, next=OWNERS.get(d.stage))
+        fields = dict(stage=d.stage, status=d.status, action=d.action, next=OWNERS.get(d.stage),
+                      parent=int(self.parent) if self.parent else None)
         if d.stage == CHECKED and AUTO_MERGE in d.extras:
             fields["next"] = "러너"
         for key in ("attempt", "reason", "detail", "waiting", "kind"):
@@ -446,11 +691,18 @@ class Task:
         self.write(self.at("statuses/" + (sha or f.head)), dict(state=state, context=CONTEXT,
                                                               description=self.describe(text)))
 
-    def confirm(self, f):
-        """Nothing that justified this step may have changed while it ran."""
+    def altered(self, f, fresh):
+        """The request, its assignment or the Mission behind it is not what it was."""
+        return (fresh.stopped or not fresh.assigned or fresh.revision != f.revision or fresh.link != f.link
+                or fresh.link and not fresh.sponsor)
+
+    def confirm(self, f, created=None):
+        """Nothing that justified this step may have changed while it ran. created: the branch this step made."""
         fresh = Facts(self)
         require(self.ctx.enabled() and self.lease.keep(), "write permission")
-        if fresh.stopped or not fresh.assigned or fresh.revision != f.revision or fresh.head != f.head:
+        if self.altered(f, fresh) or fresh.head != (created or f.head):
+            raise Unsettled()
+        if fresh.mission != f.mission or f.mission and not self.commissioned(fresh):
             raise Unsettled()
         fresh.contract = f.contract
         plan = self.plan(fresh)
@@ -463,8 +715,6 @@ class Task:
         self.checked = 0
         self.trusted = monotonic()
 
-        by_label = getattr(f, "grant", None) is not None and not f.grant.auto
-
         def allowed():
             if not self.ctx.enabled():
                 return False
@@ -474,16 +724,12 @@ class Task:
                 if monotonic() >= self.checked:
                     self.checked = monotonic() + min(15, self.config["runner"]["interval_seconds"])
                     try:
-                        issue = self.api(self.path)
+                        held = holds(self.api(self.path), f) \
+                            and (not f.link or holds(self.api(f.parent.task.path), f.parent))
                     except (Backoff, OSError):
                         # One failed read must not waste a long run, but silence is not consent.
                         return monotonic() - self.trusted < 120
-                    labels = names(issue)
-                    if (not labels.isdisjoint(STOPS) or READY not in labels or issue["state"] != "open"
-                            or revision(issue) != f.revision or by_label and APPROVED not in labels):
-                        self.trusted = float("-inf")
-                    else:
-                        self.trusted = monotonic()
+                    self.trusted = monotonic() if held else float("-inf")
                 return self.trusted != float("-inf")
         return allowed
 
@@ -505,8 +751,11 @@ class Task:
             return dict(zip(FANOUT, pool.map(run, FANOUT)))
 
     def details(self, f):
-        return dict(title=f.issue["title"], description=f.issue["body"], files=f.contract["files"],
+        task = dict(title=f.issue["title"], description=f.issue["body"], files=f.contract["files"],
                     acceptance=f.contract["acceptance"])
+        if f.link:
+            task["mission"] = dict(title=f.sponsor["title"], description=f.sponsor["description"])
+        return task
 
     def do_block(self, f, d):
         text = f"**진행을 멈췄습니다.** {REASONS[d.reason]}\n"
@@ -523,7 +772,8 @@ class Task:
                 workspace = self.workspace(f, temp, "plan-" + secrets.token_hex(4))
                 workspace.preflight()
                 workspace.checkout(self.base, f.base)
-                answer = workspace.ask("plan", self.details(f))
+                kind = "mission-plan" if f.mission else "child-plan" if f.link else "plan"
+                answer = workspace.ask(kind, self.details(f))
                 why = "에이전트의 판단을 얻지 못했습니다."
         auto = False
         summary = ""
@@ -531,11 +781,14 @@ class Task:
             auto, why = not answer["needs_human"], answer["reason"]
             summary = str(answer.get("summary", ""))
         fresh = Facts(self)
-        if fresh.revision != f.revision or fresh.stopped or not fresh.assigned:
+        if self.altered(f, fresh):
             raise Unsettled()
         paths = ", ".join(f"`{path}`" for path in f.contract["files"])
+        limits = f"최대 {self.policy['max_attempts']}회 시도, UT·E2E·Docs 검사 후 Draft PR"
+        if f.mission:
+            limits = f"하위 Issue 최대 {self.policy['max_children']}개, 통합 검사 뒤 Draft PR, 병합은 사람"
         text = (f"**Issue #{self.number} 실행 계획**\n\n- 변경 허용 파일: {paths}\n- 기준: `{self.base}` `{f.base}`\n"
-                f"- 최대 {self.policy['max_attempts']}회 시도, UT·E2E·Docs 검사 후 Draft PR\n")
+                f"- {limits}\n")
         if summary:
             text += f"- 구현 방향: {plain(summary, 2000)}\n"
         if auto:
@@ -550,10 +803,65 @@ class Task:
     def feedback(self, f, d):
         if d.kind == "implement":
             return []
+        # One delegation answers both a review and failed checks, so it has to hear of both.
+        failed = ["통합 검사 실패: " + ", ".join(f.failures)] if f.failures else []
         if d.review:
             rows = pages(self.api, self.at(f"pulls/{f.pr['number']}/reviews/{d.review}/comments"))
-            return [f.human["body"] or ""] + [f"{r['path']}:{r.get('line') or ''} {r['body']}" for r in rows]
+            return [f.human["body"] or ""] + [f"{r['path']}:{r.get('line') or ''} {r['body']}" for r in rows] + failed
+        if failed:
+            return failed
         return [f.verdict["text"]] if f.pr and f.verdict and f.verdict["verdict"] == "changes" else []
+
+    def do_delegate(self, f, d):
+        """Ask what is left, then hand it out. Nothing is written until the whole answer has been accepted."""
+        notes = self.feedback(f, d)
+        rows = [dict(number=row["issue"]["number"], title=row["issue"]["title"], state=outcome(row["issue"]))
+                for row in f.children]
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = self.workspace(f, temp, "delegate-" + secrets.token_hex(4))
+            workspace.preflight()
+            workspace.checkout(self.branch if f.head else self.base, f.head or f.base)
+            answer = workspace.ask("delegate", dict(self.details(f), children=rows, feedback=notes, room=d.room))
+        self.confirm(f)
+        children = mission.proposal(answer, f.contract["files"], bool(notes))
+        reason = answer["reason"] if answer and type(answer.get("reason")) is str else ""
+        if children is None or not children and not (f.head and f.changed):
+            return self.do_block(f, Decision(BLOCKED, "block", reason="delegation", detail=reason))
+        if len(children) > d.room:
+            return self.do_block(f, Decision(BLOCKED, "block", reason="children", detail=reason))
+        if not children:
+            return self.comment(self.number, dict(type="complete", head=f.head, revision=f.revision),
+                                f"완료 조건을 모두 채웠다고 판단해 통합 검사로 넘어갑니다. {plain(reason, 1000)}\n\n"
+                                f"- 대상 커밋: `{f.head}`")
+        if not f.head:
+            self.comment(self.number, dict(type="branch", base=f.base, pr=self.closed(f)),
+                         f"하위 작업을 모을 브랜치 `{self.branch}`를 `{self.base}` `{f.base}`에서 만듭니다.")
+            try:
+                self.write(self.at("git/refs"), dict(ref="refs/heads/" + self.branch, sha=f.base))
+            except HTTPError as error:
+                if error.code != 422:
+                    raise
+                raise Unsettled() from None
+        batch = secrets.token_hex(8)
+        for child in children:
+            # Each child is a new use of the approval, so a stop also ends a half-registered batch.
+            self.confirm(f, f.head or f.base)
+            key = secrets.token_hex(8)
+            title, body = mission.render(self.number, key, child)
+            # Recorded first, so an Issue without a record is never ours. A record without an Issue is ignored.
+            self.comment(self.number, dict(type="child", key=key, revision=digest([title, body]), budget=d.budget,
+                                           review=d.review, batch=batch, size=len(children)),
+                         f"하위 Issue를 등록합니다: {plain(title)}\n\n- 이유: {plain(reason, 1000)}")
+            try:
+                self.write(self.at("issues"), dict(title=title, body=body, labels=[DELEGATED]))
+            except HTTPError as error:
+                if error.code not in (403, 404, 410, 422):
+                    raise
+                return self.do_block(f, Decision(BLOCKED, "block", reason="create", detail=f"HTTP {error.code}"))
+
+    def closed(self, f):
+        """The newest closed PR of this branch name. Work that starts now is not bound by it."""
+        return max((p["number"] for p in f.pulls if p["state"] == "closed"), default=0)
 
     def do_implement(self, f, d, conflict=False):
         run = secrets.token_hex(8)
@@ -569,8 +877,7 @@ class Task:
             moved = f" 계획 이후 `{self.base}`가 바뀌어 `{f.base}`에서 시작합니다." if f.moved and not f.head else ""
             self.comment(self.number, dict(type="start", run=run, budget=d.budget, attempt=d.attempt,
                                            revision=f.revision, head=f.head or f.base, review=d.review,
-                                           pr=max((p["number"] for p in f.pulls if p["state"] == "closed"), default=0),
-                                           prompts=prompt_version()),
+                                           pr=self.closed(f), prompts=prompt_version()),
                          f"구현을 시작했습니다. {self.policy['max_attempts']}회 중 {d.attempt}번째 시도입니다. "
                          f"러너 `{self.ctx.journal.name}`, 실행 `{run}`{moved and '.' + moved}")
             candidate = workspace.implement(d.kind, data, f.contract["files"],
@@ -605,6 +912,8 @@ class Task:
                 self.confirm(f)
                 workspace.push(self.branch, f.head)
                 return
+        if f.mission:
+            return self.do_block(f, Decision(BLOCKED, "block", reason="mission_conflict", detail=", ".join(conflicts)))
         if not set(conflicts) <= set(f.contract["files"]):
             return self.do_block(f, Decision(BLOCKED, "block", reason="conflict", detail=", ".join(conflicts)))
         try:
@@ -623,7 +932,12 @@ class Task:
         if set(checks.values()) == {"PASS"}:
             return self.status(f, state, text)
         self.status(f, "failure", "checks failed")
-        self.failed(f, checks, f.head)
+        if not f.mission:
+            return self.failed(f, checks, f.head)
+        failed = [gate for gate in FANOUT if checks[gate] != "PASS"]
+        self.comment(self.number, dict(type="checks", head=f.head, failed=failed, unblock=f.unblock),
+                     f"통합 검사를 통과하지 못했습니다. 실패: {', '.join(failed)}. 수정 작업을 정합니다.\n\n"
+                     f"- 대상 커밋: `{f.head}`")
 
     def do_check(self, f, d):
         self.verify(f, "pending", "checks passed")
@@ -645,7 +959,8 @@ class Task:
             workspace.checkout(self.branch, f.head)
             workspace.fetch(self.base, f.base, "--depth=1")
             diff = workspace.diff(f.base)
-            answer = workspace.ask("review", dict(self.details(f), diff=diff)) if len(diff) <= DIFF_LIMIT else None
+            answer = workspace.ask("child-review" if f.link else "review", dict(self.details(f), diff=diff)) \
+                if len(diff) <= DIFF_LIMIT else None
         self.confirm(f)
         verdict, reason, findings = "human", "에이전트의 판단을 얻지 못했습니다.", []
         if (answer and answer.get("verdict") in ("changes", "pass") and type(answer.get("needs_human")) is bool
@@ -661,7 +976,7 @@ class Task:
         titles = dict(changes="수정이 필요합니다.", human="사람의 리뷰가 필요합니다.", auto="사람의 리뷰가 필요하지 않습니다.")
         text = f"**에이전트 리뷰:** {titles[verdict]} {plain(reason, 1000)}\n\n- 대상 커밋: `{f.head}`\n"
         text += "".join(f"- {plain(row, 1000)}\n" for row in findings)
-        self.comment(f.pr["number"], dict(type="review", head=f.head, revision=f.revision, verdict=verdict), text)
+        self.comment(f.pr["number"], dict(type="review", head=f.head, revision=f.basis, verdict=verdict), text)
 
     def ci(self, f):
         """FAIL, PENDING or PASS over every status and check run on the head."""
@@ -714,6 +1029,10 @@ class Task:
                 if self.ctx.age(accepted) < CI_GRACE:
                     raise Unsettled()
                 return self.judge(f, "human", "브랜치 보호 규칙이 자동 병합을 허용하지 않습니다.")
+            # The reads above take time. A retargeted PR would land where nobody approved it.
+            last = self.api(self.at(f"pulls/{pr['number']}"))
+            if last["base"]["ref"] != self.base or last["head"]["sha"] != f.head:
+                raise Unsettled()
             require(turn.alive(), "merge turn")
             try:
                 self.write(self.at(f"pulls/{pr['number']}/merge"),
