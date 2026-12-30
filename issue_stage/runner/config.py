@@ -70,6 +70,9 @@ def load(path):
             files = policy["allowed_files"]
             require(type(files) is list and files and all(FILE.fullmatch(f) for f in files), "allowed files")
             require(integer(policy["max_attempts"], "attempts", 1) <= 10, "attempt budget")
+            # Optional: without it the project runs no Mission.
+            if "max_children" in policy:
+                require(integer(policy["max_children"], "child budget", 1) <= 50, "child budget")
             # Delegation is on unless the operator turns it off.
             for key in ("auto_approve", "auto_merge"):
                 require(type(policy.setdefault(key, True)) is bool, key)

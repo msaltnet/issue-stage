@@ -10,6 +10,9 @@ STOP = "human:stop"
 # People used to stop work with this label, so it must never be ignored.
 LEGACY_STOP = "agent:stop"
 STOPS = (STOP, LEGACY_STOP)
+# A person asks for child Issues with MISSION; DELEGATED marks an Issue the runner created.
+MISSION = "human:mission"
+DELEGATED = "agent:delegated"
 
 WAITING, PLANNED, WORKING, VERIFYING, NEEDS_REVIEW, CHECKED, DONE, BLOCKED = STAGES = tuple(
     "agent:" + name for name in ("waiting", "planned", "working", "verifying", "needs-review", "checked",
