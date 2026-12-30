@@ -81,4 +81,4 @@ M3의 엄격한 Quality Loop는 **독립 Reviewer의 Reviewed → UT/E2E/Docs �
 
 [Issue Mode MVP](issue-mode-mvp.md)에서 M5의 한정된 실행 시간대와 부하 조건, M6의 가상 후보별 독립 증거 및 실제 Issue Stage PR의 읽기 전용 목록을 검증한다. 운영 환경의 M4~M6 완료 판정은 별개다.
 
-**M7~M9는 [GHES 러너](ghes-runner.md)의 Mission Issue로 구현했고, 가상 GitHub와 실제 Git으로만 검증했다.** 실제 GHES와 모델에서의 확인이 남아 있어 마일스톤 완료로 판정하지 않는다. 설계 PR 작성, 아침 보고 자동 작성, 토큰 예산은 구현하지 않았다. 대화로 Issue를 작성하는 스킬은 [개선안](mission-issue-proposal.md#issue-작성-스킬)의 다음 단계다.
+**M7~M9는 [GHES 러너](ghes-runner.md)의 Mission Issue로 구현했고, 가상 GitHub와 실제 Git으로만 검증했다.** 실제 GHES와 모델에서의 확인이 남아 있어 마일스톤 완료로 판정하지 않는다. 설계 PR 작성, 아침 보고 자동 작성, 토큰 예산은 구현하지 않았다. 대화로 Issue를 작성하는 [스킬](getting-started.md#5-issue-작성-스킬-사용하기)도 추가했으며, 실제 GHES에 Issue를 등록하는 확인은 남아 있다.

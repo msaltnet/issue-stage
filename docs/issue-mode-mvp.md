@@ -65,4 +65,6 @@ python3 -m issue_stage.queue
 
 인증된 GitHub CLI로 msaltnet/issue-stage의 main 대상 열린 PR 및 네 워크플로 결과를 GET으로 두 번 조회한다. 동일 저장소, 기준·후보 SHA, PR 번호, 브랜치, 실행 및 시도 번호가 일치해야 한다. 누락·중복·실패·조회 변경 또는 100건 이상이면 보류한다. 모든 검사가 성공해도 REVIEW까지만 표시한다. GitHub의 실제 승인과 AC를 자동 판정하지 않는다.
 
-PR의 M4 runner fan-out 실행 요약에는 세 러너의 첫 UT, 재시도 UT·E2E·Docs, 후보 SHA와 실행 링크가 남는다. 이 경로는 고정된 [러너 실험](m4.md)이며 야간 실행과 별개다. 실제 세 프로젝트에 대한 에이전트 실행, 조직 전체 자원 제한과 분산 잠금, Mission Mode는 미검증이다.
+이 저장소는 GitHub Actions 워크플로를 제거했다. 따라서 새 PR의 네 검사는 모두 `MISSING`, 판정은 `HOLD`로 나온다. 지금은 열린 PR과 정확한 SHA를 확인하는 용도로만 쓴다.
+
+워크플로를 제거하기 전 PR의 M4 runner fan-out 실행 요약에는 세 러너의 첫 UT, 재시도 UT·E2E·Docs, 후보 SHA와 실행 링크가 남는다. 이 경로는 고정된 [러너 실험](m4.md)이며 야간 실행과 별개다. 실제 세 프로젝트에 대한 에이전트 실행, 조직 전체 자원 제한과 분산 잠금, Mission Mode는 미검증이다.

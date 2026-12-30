@@ -95,6 +95,8 @@ GitHub Issue의 **`blocked by`** 관계를 따릅니다. 선행 Issue가 **완�
 
 제목과 본문은 모두 승인 대상입니다. 위 세 제목을 그대로 쓰고 Scope에는 허용된 상대 파일 경로를 한 줄에 하나씩 적으세요. 완료 조건은 `- AC-1: 설명`부터 순서대로 작성합니다. 여러 PR이 필요한 목표는 같은 제목을 쓰는 [Mission 양식](../templates/mission.md)으로 작성합니다.
 
+에이전트와 대화하며 작성하려면 [Issue 작성 스킬](../skills/issue-stage-issue/SKILL.md)을 사용하세요. [설치 방법](getting-started.md#5-issue-작성-스킬-사용하기)은 시작 가이드에 있습니다.
+
 ## Mission Issue
 
 여러 PR로 나누어야 하는 목표는 Issue 하나에 `human:mission`을 함께 붙여 맡깁니다. 에이전트가 하위 Issue를 만들어 차례로 끝내고, 결과를 모은 PR 하나를 사람이 검토해 병합합니다. [전체 흐름과 예시](how-it-works.md#mission-하나가-완료되기까지)를 먼저 보면 이해하기 쉽습니다.

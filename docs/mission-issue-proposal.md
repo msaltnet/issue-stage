@@ -1,6 +1,6 @@
 # 개선안: Mission Issue와 Issue 작성 스킬
 
-**2026-12-30 · Mission Issue는 구현됨, 실제 GHES 확인 전 · Issue 작성 스킬은 구현 전 · 대상: `issue_stage/runner`, `skills/`, 문서 계약**
+**2026-12-30 · Mission Issue와 Issue 작성 스킬은 구현됨, 실제 GHES 확인 전 · 대상: `issue_stage/runner`, `skills/`, 문서 계약**
 
 설계 이유와 결정을 남긴 문서입니다. 지금 동작하는 것은 [라벨 안내](label-approval.md)와 [러너 안내](ghes-runner.md)를 보세요. 아래에서 "현재"는 이 개선 전 상태를 뜻합니다.
 
@@ -166,7 +166,7 @@ Mission의 승인이 유효한지는 하위를 하나 만들 때마다 다시 �
 
 ## Issue 작성 스킬
 
-`skills/issue-stage-issue/SKILL.md` 하나로 둡니다. Agent Skills 형식이라 Claude Code, OpenCode, Codex에서 쓸 수 있고, 다른 하네스에서는 파일을 직접 읽습니다. 설치 방법은 [실제 사용 가이드](getting-started.md)에 적습니다.
+[`skills/issue-stage-issue/`](../skills/issue-stage-issue/SKILL.md)에 스킬 하나로 둡니다. Agent Skills 형식이라 Claude Code, OpenCode, Codex에서 쓸 수 있고, 다른 하네스에서는 파일을 직접 읽습니다. 설치 방법은 [실제 사용 가이드](getting-started.md#5-issue-작성-스킬-사용하기)에 있습니다.
 
 **흐름**
 
@@ -229,7 +229,7 @@ Mission의 기준은 "에이전트가 사람에게 되묻지 않고 분해할 �
 1. **러너와 문서 계약.** Mission Issue 지원, 수락 조건 1~9, 위 문서 변경.
 2. **스킬.** `skills/issue-stage-issue/SKILL.md`, 수락 조건 10, 사용 가이드.
 
-각각 별도 PR로 냅니다. 1은 구현했고 2는 남아 있습니다.
+각각 별도 PR로 냅니다. 둘 다 구현했습니다.
 
 ## 구현하면서 정한 것
 
@@ -245,4 +245,4 @@ Mission의 기준은 "에이전트가 사람에게 되묻지 않고 분해할 �
 - Mission은 가상 GitHub와 실제 Git으로만 검증했습니다. **실제 GHES와 모델에서는 확인하지 않았습니다.** 수락 조건 8은 일부만 시험했습니다. 하위 Issue의 실행과 수정 흐름은 일부 지점에서만, 마지막 리뷰 이후의 쓰기는 전혀 강제 종료하지 않았습니다. 자세한 범위와 알려진 한계는 [러너 안내](ghes-runner.md#6-검증-범위)에 있습니다.
 - 에이전트의 분해 품질은 자동 시험으로 보증하지 못합니다. 첫 사용은 비민감 샘플 저장소에서 `max_children`을 작게 두고 시작하기를 권합니다.
 - 프로젝트의 `allowed_files`에 테스트 파일을 넣지 않는 현재 정책에서는 Mission도 새 테스트를 추가하지 못합니다. Mission 완료 조건은 이미 있는 고정 검사로 확인할 수 있어야 합니다.
-- 스킬의 대화 품질은 예시 본문의 양식 일치만 자동으로 확인합니다.
+- 스킬에서 자동으로 확인하는 것은 예시 본문의 양식과 명령의 형태뿐입니다. 대화는 [연습 환경에서만 시험](getting-started.md#확인한-범위)했습니다.

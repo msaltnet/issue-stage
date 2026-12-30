@@ -32,7 +32,7 @@ python3 -B -m unittest discover -s tests -v
 
 CLI 종료 코드는 성공 0, 고정 검사 실패 1, 입력 오류나 게시 중단 2다. 실패 경로를 재현하려면 샘플 시나리오를 복사한 뒤 `agent_result`를 `fail`로 바꾸고 새 상태 디렉터리에서 실행한다. 시나리오를 다른 디렉터리에 두면 원래 가상 입력과 허용 목록을 `--snapshot`, `--allowlist`로 지정한다.
 
-공개 저장소의 [Issue Stage simulation 워크플로](../.github/workflows/simulation.yml)는 PR에서 같은 테스트와 모의 실행을 수행한다. 표준 GitHub 호스팅 러너를 사용하며 판정 결과는 Job 로그에서 확인할 수 있다.
+이 저장소는 GitHub Actions를 사용하지 않는다. 테스트와 모의 실행은 위 명령으로 로컬에서 수행한다.
 
 성공 실행의 로컬 커밋은 `state.json`의 Git bundle로 확인할 수 있다. Bundle의 HEAD가 실행 요약의 `candidate_sha` 및 모의 Draft PR의 `head`와 일치하는지 확인한다.
 
