@@ -5,7 +5,8 @@ Read `.issue-stage/task.json`. It holds:
 
 - the mission's title and description, its acceptance criteria, and `files`, the only files the mission may change;
 - `children`, the child issues created so far, each with its number, title and state: `done`, `abandoned` or `open`;
-- `feedback`, changes that a reviewer asked for and that are not handled yet;
+- `feedback`, what is not handled yet: changes that a reviewer asked for and integration checks that failed on this
+  code;
 - `room`, how many more child issues may be created.
 
 The repository is checked out with the results of the finished children merged. Judge by that code, not by the titles
