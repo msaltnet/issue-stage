@@ -32,6 +32,8 @@ STEPS = 20
 DIFF_LIMIT = 400_000
 CI_GRACE = 600
 CI_SETTLE = 90
+# The Issue list may lag behind a create by this much.
+CHILD_SETTLE = 60
 OWNERS = {WAITING: "선행 Issue 담당자", PLANNED: "승인자", WORKING: "러너", VERIFYING: "러너",
           NEEDS_REVIEW: "PR 리뷰어", CHECKED: "병합 담당자", DONE: "없음", BLOCKED: "댓글에 적힌 담당자"}
 REASONS = {
@@ -49,6 +51,7 @@ REASONS = {
     "mission_off": "이 프로젝트는 Mission을 허용하지 않습니다. 운영자가 `max_children`을 설정해 주세요.",
     "children": "하위 Issue 한도를 모두 썼습니다. 승인자가 진행 상황을 확인하고 계속할지 결정해 주세요.",
     "delegation": "에이전트가 다음 작업을 정하지 못했거나 승인 범위를 벗어난 작업을 제안했습니다. 담당자가 Mission 본문과 하위 Issue를 확인해 주세요.",
+    "create": "하위 Issue를 만들지 못했습니다. 운영자가 봇의 Issue 생성 권한을 확인해 주세요.",
     "mission_conflict": "Mission 브랜치가 기준 브랜치와 충돌했습니다. 담당자가 Mission 브랜치에서 충돌을 해결해 push해 주세요.",
 }
 
@@ -59,6 +62,10 @@ class Unsettled(Exception):
 
 class Stop(Exception):
     """Finish this turn with the given status."""
+
+
+def outcome(issue):
+    return "open" if issue["state"] == "open" else "done" if satisfied(issue) else "abandoned"
 
 
 class Facts:
@@ -172,12 +179,28 @@ class Facts:
                     and (issue["user"] or {}).get("login", "").lower() == self.task.bot.lower()
                     and (key not in found or issue["number"] < found[key]["number"])):
                 found[key] = issue
+        if any(row["key"] not in found and self.task.ctx.age(row["created"]) < CHILD_SETTLE for row in records):
+            raise Unsettled()
         return [dict(record=row, issue=found[row["key"]]) for row in records if row["key"] in found]
 
     @cached_property
     def answered(self):
         """Human reviews that already led to more work."""
-        return {row["review"] for row in ([c["record"] for c in self.children] if self.mission else self.finished)}
+        if not self.mission:
+            return {row["review"] for row in self.finished}
+        batches = {}
+        for child in self.children:
+            batches.setdefault(child["record"]["batch"], []).append(child)
+        # A batch cut short or partly given up covers only some of what the review asked for.
+        return {rows[0]["record"]["review"] for rows in batches.values()
+                if len(rows) == rows[0]["record"]["size"] and all(outcome(c["issue"]) != "abandoned" for c in rows)}
+
+    @cached_property
+    def requested(self):
+        """The configured reviewer's request for changes that nothing has answered yet."""
+        if self.human and self.human["state"] == "CHANGES_REQUESTED" and self.human["id"] not in self.answered:
+            return self.human["id"]
+        return None
 
     @cached_property
     def changed(self):
@@ -360,8 +383,13 @@ class Task:
             return Decision(WORKING, "sync", extras=extras)
 
         def delegate(kind="implement", review=None):
-            room = self.policy["max_children"] - sum(row["record"]["budget"] == budget for row in f.children)
-            return Decision(WORKING, "delegate", extras=extras, kind=kind, review=review, budget=budget, room=room)
+            used = sum(row["record"]["budget"] == budget for row in f.children)
+            return Decision(WORKING, "delegate", extras=extras, kind=kind, review=review, budget=budget,
+                            room=max(0, self.policy["max_children"] - used))
+
+        # Asked before completeness: work that moved the branch may have covered only part of the review.
+        if f.head and f.pr and f.requested:
+            return delegate("rework", f.requested)
 
         if not f.head or not any(row["head"] == f.head and row["revision"] == f.revision for row in f.of("complete")):
             return delegate()
@@ -380,9 +408,8 @@ class Task:
         if not f.changed <= set(task["files"]):
             raise Stop("scope")
         human = f.human
-        rejected = human and human["state"] == "CHANGES_REQUESTED"
-        if rejected and human["id"] not in f.answered:
-            return rework("rework", human["id"])
+        if f.requested:
+            return rework("rework", f.requested)
         if f.comparison["behind_by"]:
             return Decision(VERIFYING, "sync", extras=extras, implement=rework)
         if not f.posted("pending", "checks passed"):
@@ -524,11 +551,11 @@ class Task:
         self.write(self.at("statuses/" + (sha or f.head)), dict(state=state, context=CONTEXT,
                                                               description=self.describe(text)))
 
-    def confirm(self, f):
-        """Nothing that justified this step may have changed while it ran."""
+    def confirm(self, f, created=None):
+        """Nothing that justified this step may have changed while it ran. created: the branch this step made."""
         fresh = Facts(self)
         require(self.ctx.enabled() and self.lease.keep(), "write permission")
-        if fresh.stopped or not fresh.assigned or fresh.revision != f.revision or fresh.head != f.head:
+        if fresh.stopped or not fresh.assigned or fresh.revision != f.revision or fresh.head != (created or f.head):
             raise Unsettled()
         if fresh.mission != f.mission or f.mission and not self.commissioned(fresh):
             raise Unsettled()
@@ -642,9 +669,8 @@ class Task:
     def do_delegate(self, f, d):
         """Ask what is left, then hand it out. Nothing is written until the whole answer has been accepted."""
         notes = self.feedback(f, d)
-        rows = [dict(number=row["issue"]["number"], title=row["issue"]["title"],
-                     state="open" if row["issue"]["state"] == "open" else
-                     "done" if satisfied(row["issue"]) else "abandoned") for row in f.children]
+        rows = [dict(number=row["issue"]["number"], title=row["issue"]["title"], state=outcome(row["issue"]))
+                for row in f.children]
         with tempfile.TemporaryDirectory() as temp:
             workspace = self.workspace(f, temp, "delegate-" + secrets.token_hex(4))
             workspace.preflight()
@@ -670,14 +696,22 @@ class Task:
                 if error.code != 422:
                     raise
                 raise Unsettled() from None
+        batch = secrets.token_hex(8)
         for child in children:
+            # Each child is a new use of the approval, so a stop also ends a half-registered batch.
+            self.confirm(f, f.head or f.base)
             key = secrets.token_hex(8)
             title, body = mission.render(self.number, key, child)
             # Recorded first, so an Issue without a record is never ours. A record without an Issue is ignored.
             self.comment(self.number, dict(type="child", key=key, revision=digest([title, body]), budget=d.budget,
-                                           review=d.review),
+                                           review=d.review, batch=batch, size=len(children)),
                          f"하위 Issue를 등록합니다: {plain(title)}\n\n- 이유: {plain(reason, 1000)}")
-            self.write(self.at("issues"), dict(title=title, body=body, labels=[DELEGATED]))
+            try:
+                self.write(self.at("issues"), dict(title=title, body=body, labels=[DELEGATED]))
+            except HTTPError as error:
+                if error.code not in (403, 404, 410, 422):
+                    raise
+                return self.do_block(f, Decision(BLOCKED, "block", reason="create", detail=f"HTTP {error.code}"))
 
     def closed(self, f):
         """The newest closed PR of this branch name. Work that starts now is not bound by it."""

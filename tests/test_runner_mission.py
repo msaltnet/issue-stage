@@ -3,13 +3,24 @@ import subprocess
 
 from fake_github import BOT, Crash
 from fake_mission import CHILD, MissionFixture, propose
-from issue_stage.runner import claims, labels, mission
+from issue_stage.runner import claims, engine, labels, mission
 from issue_stage.runner.records import parse
 
 
 class Case(MissionFixture):
     def records(self, kind, number=12):
         return [row for row in parse(self.hub.comments[number], BOT) if row["type"] == kind]
+
+    def created(self, action):
+        """Run action once, right after the next child Issue exists."""
+        real, done = self.hub.after, []
+
+        def after():
+            real()
+            if self.hub.writes[-1].endswith("/issues") and not done:
+                done.append(True)
+                action()
+        self.hub.after = after
 
 
 class Delegation(Case):
@@ -134,6 +145,66 @@ class Delegation(Case):
             self.assertEqual(self.cycle(number), "SETTLING")
             self.assertEqual((self.children(number), self.records("child", number)), ([], []))
             self.assertIsNone(self.hub.ref(f"refs/heads/issue-stage/{number}"))
+
+    def test_every_child_needs_the_approval_that_still_stands(self):
+        actions = (lambda n: self.hub.label(n, "human:stop"), lambda n: self.hub.unlabel(n, "human:ready"),
+                   lambda n: self.hub.unlabel(n, "human:mission"), lambda n: self.hub.unlabel(n, "human:approved"),
+                   lambda n: self.hub.rewrite(n, self.hub.issues[n]["body"].replace("item.py", "new.py")))
+        for number, action in enumerate(actions, 20):
+            self.hub.issues.clear()
+            self.mission(number)
+            self.hub.plans = [dict(needs_human=True, reason="unsure", summary="parts")]
+            self.assertEqual(self.settle(number), "PLANNED")
+            self.hub.label(number, "human:approved")
+            self.hub.delegations = [propose(CHILD, CHILD, CHILD)]
+            self.created(lambda: action(number))
+            self.assertEqual(self.cycle(number), "SETTLING")
+            self.assertEqual(self.children(number), [number + 1])
+            self.assertEqual(len(self.records("child", number)), 1)
+
+    def test_refused_creation_blocks_and_other_errors_do_not(self):
+        real = self.hub.issue_route
+        for number, code in enumerate((403, 404, 410, 422, 500), 20):
+            self.hub.issues.clear()
+            self.mission(number)
+            self.hub.delegations = [propose()]
+
+            def refuse(method, parts, query, payload):
+                if method == "POST" and not parts:
+                    self.hub.fail(code)
+                return real(method, parts, query, payload)
+            self.hub.issue_route = refuse
+            self.assertEqual(self.cycle(number), "HOLD" if code == 500 else "BLOCKED")
+            self.assertEqual([row["reason"] for row in self.records("blocked", number)],
+                             [] if code == 500 else ["create"])
+            self.assertEqual(self.children(number), [])
+
+    def test_lowered_limit_does_not_refuse_a_finished_mission(self):
+        self.mission()
+        self.hub.delegations = [propose(CHILD, CHILD)]
+        self.cycle(12)
+        self.land(13)
+        self.land(14, text="more\n")
+        self.policy["max_children"] = 1
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.assertEqual([task["room"] for kind, task in self.hub.jobs if kind == "delegate"], [3, 0])
+
+    def test_child_missing_from_the_list_is_awaited_before_it_is_ignored(self):
+        self.mission()
+        self.hub.delegations = [propose(), propose()]
+        real = self.hub.issue_route
+
+        def lagging(method, parts, query, payload):
+            rows = real(method, parts, query, payload)
+            return [row for row in rows if row["number"] != 13] if query.get("state") == "all" else rows
+        self.hub.issue_route = lagging
+        self.assertEqual(self.cycle(12), "SETTLING")
+        self.hub.tick(engine.CHILD_SETTLE - 10)
+        self.cycle(12)
+        self.assertEqual((self.children(), self.hub.kinds()), ([13], ["mission-plan", "delegate"]))
+        self.hub.tick(10)
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.assertEqual(self.children(), [13, 14])
 
     def test_plan_of_a_regular_issue_does_not_cover_a_mission(self):
         self.hub.issue(12)
@@ -301,6 +372,54 @@ class Completion(Case):
         self.land(14, text="fixed\n")
         self.assertEqual(self.settle(12), "NEEDS_REVIEW")
         self.assertEqual(self.children(), [13, 14])
+
+    def feedback(self):
+        return [task["feedback"] for kind, task in self.hub.jobs if kind == "delegate"]
+
+    def test_abandoned_child_leaves_the_review_unanswered(self):
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.hub.review("CHANGES_REQUESTED", "handle zero", number=900)
+        self.hub.delegations = [propose()]
+        self.assertEqual(self.settle(12), "DELEGATED")
+        self.hub.issues[14].update(state="closed", state_reason="not_planned")
+        self.hub.delegations = [propose()]
+        asked = len(self.feedback())
+        self.assertEqual(self.settle(12), "DELEGATED")
+        self.assertEqual(self.feedback()[asked:], [["handle zero"]])
+        self.assertEqual(self.children(), [13, 14, 15])
+        self.land(15, text="fixed\n")
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.assertEqual(self.feedback()[asked:], [["handle zero"], []])
+        jobs = len(self.hub.jobs)
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.assertEqual(len(self.hub.jobs), jobs)
+
+    def test_half_registered_batch_leaves_the_review_unanswered(self):
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.hub.review("CHANGES_REQUESTED", "handle zero and one", number=900)
+        self.policy["max_children"] = 5
+        self.hub.delegations = [propose(CHILD, CHILD)]
+
+        def die():
+            self.hub.dead = True
+            raise Crash()
+        self.created(die)
+        with self.assertRaises(Crash):
+            self.settle(12)
+        self.hub.dead = False
+        self.context = self.runner()
+        self.hub.tick(claims.LEASE + 1)
+        self.assertEqual(self.settle(12), "DELEGATED")
+        self.assertEqual(self.children(), [13, 14])
+        self.land(14, text="half\n")
+        self.hub.delegations = [propose()]
+        asked = len(self.feedback())
+        self.assertEqual(self.settle(12), "DELEGATED")
+        self.assertEqual(self.feedback()[asked:], [["handle zero and one"]])
+        self.land(15, text="whole\n")
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.assertEqual(self.feedback()[asked:], [["handle zero and one"], []])
+        self.assertEqual(self.children(), [13, 14, 15])
 
     def test_agent_findings_are_not_answered_by_calling_it_complete(self):
         self.hub.verdicts = [dict(verdict="changes", needs_human=False, reason="bug", findings=["src/item.py: empty"])]
