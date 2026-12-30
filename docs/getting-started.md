@@ -44,7 +44,7 @@ python3 -m issue_stage.shift brief --state-dir "$state"
 
 ### 요청자 — 작업을 작게 정의하기
 
-예를 들어 빈 목록의 항목 수 계산 오류를 수정하려면 아래 본문으로 Issue를 만들고 `human:ready`를 붙입니다. 먼저 끝나야 하는 Issue가 있으면 GitHub의 `blocked by`로 지정합니다.
+예를 들어 빈 목록의 항목 수 계산 오류를 수정하려면 아래 본문으로 Issue를 만들고 `human:ready`를 붙입니다. 먼저 끝나야 하는 Issue가 있으면 GitHub의 `blocked by`로 지정합니다. 본문을 직접 쓰는 대신 [Issue 작성 스킬](#5-issue-작성-스킬-사용하기)과 대화하며 만들 수도 있습니다.
 
 ```markdown
 ## Goal
@@ -119,7 +119,51 @@ PR 하나로 끝나지 않는 목표는 **Mission Issue**로 맡깁니다. 에�
 
 [CSV 다운로드 예시](how-it-works.md#mission-하나가-완료되기까지)에서 전체 흐름을, [Mission Issue 안내](label-approval.md#mission-issue)에서 중지와 재개 방법을 확인하세요.
 
-## 5. 러너 없이 운영하기
+## 5. Issue 작성 스킬 사용하기
+
+[Issue 작성 스킬](../skills/issue-stage-issue/SKILL.md)은 에이전트가 대화로 요청을 구체화해 일반 Issue나 Mission Issue로 등록하게 합니다. 이미 있는 Issue를 고칠 때도 씁니다. 스킬은 사용자 본인 계정으로 로그인한 GitHub CLI(`gh`)를 사용합니다.
+
+### 설치하기
+
+이 저장소의 루트에서 사용하는 도구에 맞는 명령을 실행합니다. 스킬은 파일 여러 개로 이루어져 있으므로 **폴더 전체를 복사하세요.** 업데이트할 때도 같은 명령을 실행합니다.
+
+Claude Code:
+
+```bash
+mkdir -p ~/.claude/skills && cp -r skills/issue-stage-issue ~/.claude/skills/
+```
+
+OpenCode:
+
+```bash
+mkdir -p ~/.agents/skills && cp -r skills/issue-stage-issue ~/.agents/skills/
+```
+
+Codex:
+
+```bash
+mkdir -p ~/.agents/skills && cp -r skills/issue-stage-issue ~/.agents/skills/
+```
+
+한 프로젝트에서만 쓰려면 `~` 대신 그 프로젝트의 루트에 복사합니다. 다른 도구에서는 에이전트에게 `SKILL.md`를 직접 읽게 하세요.
+
+### 사용하기
+
+대상 저장소에서 에이전트에게 요청합니다.
+
+```text
+issue-stage-issue 스킬로 "검색 결과를 CSV로 내려받게 해 줘"를 이슈로 만들어 줘.
+```
+
+**등록과 실행은 따로 확인합니다.** 먼저 제목과 본문을 보고 등록할지 정하고, 등록된 뒤에 실행 라벨을 붙일지 정합니다. 실행 라벨은 등록된 승인자가 붙여야 승인으로 인정됩니다.
+
+스킬은 운영자 설정을 읽지 못합니다. 바꿀 파일이 `allowed_files`에 있는지, Mission이면 `max_children`이 설정되어 있는지는 운영자에게 확인하세요.
+
+### 확인한 범위
+
+새 에이전트에게 스킬을 주고 연습용 저장소와 가짜 `gh`로 일반 Issue 작성, Mission Issue 작성, 승인된 Issue 수정을 시험했습니다. **이 스킬로 실제 GHES에 Issue를 등록해 본 적은 아직 없습니다.**
+
+## 6. 러너 없이 운영하기
 
 러너 없이도 [Issue 양식](../templates/issue.md)으로 목표와 범위를 승인한 후 변경을 Draft PR로 제출할 수 있습니다. 독립 리뷰와 UT·E2E·Docs의 결과 및 링크를 [PR 양식](../templates/pr.md)에 기록하고 [실행 요약](../templates/run-report.md)을 남깁니다. 실제 승인과 병합을 확인한 뒤에만 Done으로 표시합니다.
 

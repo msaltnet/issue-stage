@@ -56,3 +56,12 @@ class Skill(unittest.TestCase):
         for line in lines:
             if "title=" in line or "--title" in line:
                 self.assertIn('"$(cat ', line)
+
+
+class Guide(unittest.TestCase):
+    def test_skill_is_linked_from_the_guides(self):
+        for path in ("README.md", "docs/getting-started.md", "docs/label-approval.md"):
+            self.assertIn("skills/issue-stage-issue/SKILL.md", Path(path).read_text(), path)
+        guide = Path("docs/getting-started.md").read_text()
+        for word in (".claude/skills", ".agents/skills"):
+            self.assertIn(word, guide, word)
