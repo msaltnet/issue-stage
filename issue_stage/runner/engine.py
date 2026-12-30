@@ -274,6 +274,12 @@ class Facts:
         return None
 
     @cached_property
+    def failures(self):
+        """Integration checks that failed on this very head. It stays broken until a commit replaces it."""
+        rows = [row for row in self.of("checks") if row["head"] == self.head] if self.mission else []
+        return rows[-1]["failed"] if rows else []
+
+    @cached_property
     def changed(self):
         paths = set()
         for row in self.comparison.get("files", []):
@@ -487,7 +493,8 @@ class Task:
         # Asked before completeness: work that moved the branch may have covered only part of the review.
         if f.head and f.pr and f.requested:
             return delegate("rework", f.requested)
-
+        if f.head and f.failures:
+            return delegate("checks")
         if not f.head or not any(row["head"] == f.head and row["revision"] == f.revision for row in f.of("complete")):
             return delegate()
         return self.pull(f, task, extras, delegate, merge=False)
@@ -766,9 +773,13 @@ class Task:
     def feedback(self, f, d):
         if d.kind == "implement":
             return []
+        # One delegation answers both a review and failed checks, so it has to hear of both.
+        failed = ["통합 검사 실패: " + ", ".join(f.failures)] if f.failures else []
         if d.review:
             rows = pages(self.api, self.at(f"pulls/{f.pr['number']}/reviews/{d.review}/comments"))
-            return [f.human["body"] or ""] + [f"{r['path']}:{r.get('line') or ''} {r['body']}" for r in rows]
+            return [f.human["body"] or ""] + [f"{r['path']}:{r.get('line') or ''} {r['body']}" for r in rows] + failed
+        if failed:
+            return failed
         return [f.verdict["text"]] if f.pr and f.verdict and f.verdict["verdict"] == "changes" else []
 
     def do_delegate(self, f, d):
@@ -891,7 +902,12 @@ class Task:
         if set(checks.values()) == {"PASS"}:
             return self.status(f, state, text)
         self.status(f, "failure", "checks failed")
-        self.failed(f, checks, f.head)
+        if not f.mission:
+            return self.failed(f, checks, f.head)
+        failed = [gate for gate in FANOUT if checks[gate] != "PASS"]
+        self.comment(self.number, dict(type="checks", head=f.head, failed=failed),
+                     f"통합 검사를 통과하지 못했습니다. 실패: {', '.join(failed)}. 수정 작업을 정합니다.\n\n"
+                     f"- 대상 커밋: `{f.head}`")
 
     def do_check(self, f, d):
         self.verify(f, "pending", "checks passed")

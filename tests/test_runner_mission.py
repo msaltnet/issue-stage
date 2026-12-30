@@ -3,13 +3,15 @@ import subprocess
 from unittest.mock import patch
 
 from fake_github import BODY, BOT, Crash
-from fake_mission import CHILD, MissionFixture, propose
+from fake_mission import CHILD, COMPLETE, MissionFixture, propose
 from issue_stage.runner import __main__ as runner, claims, engine, labels, mission, workspace
 from issue_stage.runner.journal import progress
 from issue_stage.runner.records import parse, render
 
 PLAN_HUMAN = dict(needs_human=True, reason="unclear", summary="edit")
 AUTO = dict(needs_human=False, reason="safe", summary="edit")
+PASS = dict(verdict="pass", needs_human=False, reason="fine", findings=[])
+CHANGES = dict(verdict="changes", needs_human=False, reason="bug", findings=["src/item.py: fails on empty"])
 
 
 class Case(MissionFixture):
@@ -857,3 +859,104 @@ class Children(Case):
         [row] = progress(self.root / "logs")
         self.assertEqual(row["issues"]["example/atlas#13"]["parent"], 12)
         self.assertNotIn("parent", row["issues"]["example/atlas#7"])
+
+
+class Repair(Case):
+    def setUp(self):
+        super().setUp()
+        self.mission()
+        self.hub.delegations = [propose(), COMPLETE, propose(), COMPLETE]
+
+    def asked(self):
+        return [task["feedback"] for kind, task in self.hub.jobs if kind == "delegate"]
+
+    def abandon(self, number):
+        self.hub.issues[number].update(state="closed", state_reason="not_planned")
+        self.hub.touch(number)
+
+    def test_review_findings_become_a_child(self):
+        self.hub.verdicts = [PASS, CHANGES]
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+        self.assertEqual(self.children(), [13, 14])
+        self.assertEqual(self.asked(), [[], [], [self.hub.said("review", 901)[0]["body"].partition("\n")[2]], []])
+        self.assertEqual(self.hub.said("blocked", 12), [])
+
+    def test_reviewer_change_request_becomes_a_child_once(self):
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+        self.hub.review("CHANGES_REQUESTED", body="handle None", number=901)
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+        self.assertEqual(self.children(), [13, 14])
+        self.assertEqual(self.asked()[2:], [["handle None"], []])
+        self.assertNotIn("rework", self.hub.kinds())
+
+    def test_failed_integration_checks_become_a_child(self):
+        self.cycle(12)
+        self.assertEqual(self.cycle(13), "DONE")
+        self.hub.failing = {"ut"}
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.hub.failing = set()
+        self.assertEqual(self.children(), [13, 14])
+        self.assertEqual(self.asked()[2], ["통합 검사 실패: ut"])
+        self.assertEqual(self.hub.said("blocked", 12), [])
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+
+    def test_complete_is_no_answer_to_feedback(self):
+        self.hub.delegations = [propose(), COMPLETE, COMPLETE]
+        self.hub.verdicts = [PASS, CHANGES]
+        self.assertEqual(self.settle(12, limit=40), "BLOCKED")
+        self.assertEqual(self.children(), [13])
+
+    def test_moving_base_is_merged_and_a_conflict_waits_for_a_person(self):
+        self.hub.delegations = [propose()]
+        self.cycle(12)
+        self.cycle(13)
+        self.hub.commit("main", {"README.md": "moved\n"})
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+        self.hub.git("fetch", "-q", "origin")
+        self.hub.git("merge-base", "--is-ancestor", "origin/main", "origin/issue-stage/12")
+        self.hub.commit("main", {"src/item.py": "theirs\n"})
+        self.assertEqual(self.settle(12), "BLOCKED")
+        self.assertIn("충돌", self.hub.said("blocked", 12)[0]["body"])
+        self.assertNotIn("rework", self.hub.kinds())
+        self.hub.git("fetch", "-q", "origin")
+        self.hub.git("checkout", "-q", "--detach", "origin/issue-stage/12")
+        self.hub.git("merge", "-q", "-X", "ours", "-m", "resolve by hand", "origin/main")
+        self.hub.git("push", "-q", "origin", "HEAD:refs/heads/issue-stage/12")
+        self.hub.unlabel(12, "agent:blocked")
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+
+    def test_failed_recheck_and_a_new_request_reach_the_agent_together(self):
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+        self.hub.review("APPROVED", number=901)
+        self.hub.failing = {"ut", "docs"}
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.hub.failing = set()
+        head = self.hub.ref("refs/heads/issue-stage/12")
+        [record] = self.records("checks")
+        self.assertEqual((record["head"], record["failed"]), (head, ["ut", "docs"]))
+        self.assertEqual(self.hub.statuses[head][0]["state"], "failure")
+        # Giving up on the repair leaves the head as broken as it was.
+        self.hub.review("CHANGES_REQUESTED", body="handle None", number=901)
+        self.abandon(14)
+        self.hub.delegations = [propose()]
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.assertEqual(self.asked()[2:], [["통합 검사 실패: ut, docs"], ["handle None", "통합 검사 실패: ut, docs"]])
+        self.assertEqual(self.settle(12, limit=40), "NEEDS_REVIEW")
+        self.assertEqual((self.asked()[4:], self.children()), ([[]], [13, 14, 15]))
+
+    def test_repairs_are_bounded_and_a_push_leaves_the_failure_behind(self):
+        self.policy["max_children"] = 2
+        self.hub.delegations = [propose(), COMPLETE, propose(), propose()]
+        self.cycle(12)
+        self.assertEqual(self.cycle(13), "DONE")
+        self.hub.failing = {"ut"}
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.abandon(14)
+        self.assertEqual(self.settle(12), "BLOCKED")
+        self.assertEqual([row["reason"] for row in self.records("blocked")], ["children"])
+        self.assertEqual((self.asked()[2:], self.children()), ([["통합 검사 실패: ut"]] * 2, [13, 14]))
+        self.hub.failing = set()
+        self.hub.commit("issue-stage/12", {"src/item.py": "by hand\n"})
+        self.hub.unlabel(12, "agent:blocked")
+        self.assertEqual(self.settle(12), "NEEDS_REVIEW")
+        self.assertEqual(self.asked()[4:], [[]])
