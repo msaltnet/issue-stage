@@ -27,6 +27,18 @@ class MissionHub(Hub):
     def issue(self, number, body=BODY, ready=True, **options):
         super().issue(number, body, ready, **options)
         self.issues[number]["user"] = dict(login="director", id=DIRECTOR, type="User")
+        self.touch(number)
+
+    def touch(self, number):
+        self.issues[number]["updated_at"] = self.stamp()
+
+    def record(self, number, *args):
+        super().record(number, *args)
+        self.touch(number)
+
+    def rewrite(self, number, body):
+        super().rewrite(number, body)
+        self.touch(number)
 
     def issue_route(self, method, parts, query, payload):
         if not parts and method == "POST":
@@ -38,10 +50,14 @@ class MissionHub(Hub):
             return self.issues[number]
         if not parts and query.get("state", "open") == "all":
             wanted = query["labels"].lower()
-            return [i for i in self.issues.values() if wanted in {x["name"].lower() for x in i["labels"]}]
+            return [i for i in self.issues.values() if wanted in {x["name"].lower() for x in i["labels"]}
+                    and i["updated_at"] >= query.get("since", "")]
         if parts and int(parts[0]) not in self.issues and int(parts[0]) not in self.pulls:
             self.fail(404)
-        return super().issue_route(method, parts, query, payload)
+        result = super().issue_route(method, parts, query, payload)
+        if method in ("POST", "PATCH") and int(parts[0]) in self.issues:
+            self.touch(int(parts[0]))
+        return result
 
     def route(self, method, path, payload):
         if (method, path) == ("POST", REPO + "/git/refs"):
@@ -91,3 +107,4 @@ class MissionFixture(Fixture):
         """What a finished child leaves behind."""
         self.hub.commit(f"issue-stage/{mission}", {"src/item.py": text})
         self.hub.issues[child].update(state="closed", state_reason="completed")
+        self.hub.touch(child)

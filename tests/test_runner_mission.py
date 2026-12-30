@@ -162,6 +162,64 @@ class Delegation(Case):
         self.assertEqual(self.settle(12), "NEEDS_REVIEW")
         self.assertEqual([row["number"] for row in self.hub.jobs[2][1]["children"]], [13])
 
+    def test_finished_missions_drop_out_of_the_lookup(self):
+        self.mission(12)
+        self.hub.delegations = [propose()]
+        self.cycle(12)
+        self.land(13)
+        self.hub.issues[12]["state"] = "closed"
+        self.hub.tick(3600)
+        self.mission(20)
+        self.hub.paths.clear()
+        self.hub.delegations = [propose(CHILD, CHILD), propose()]
+        self.assertEqual(self.cycle(20), "DELEGATED")
+        queries = [path for method, path in self.hub.paths if method == "GET" and "agent%3Adelegated" in path]
+        self.assertTrue(queries and all("&since=" in path for path in queries))
+        self.assertEqual([row["number"] for row in self.hub("example/atlas/" + queries[-1].partition("/atlas/")[2])],
+                         [21, 22])
+        self.land(21, 20)
+        self.land(22, 20, "more\n")
+        self.assertEqual(self.cycle(20), "DELEGATED")
+        self.assertEqual([row["number"] for row in self.hub.jobs[-1][1]["children"]], [21, 22])
+
+    def test_a_mission_without_children_does_not_look_for_them(self):
+        self.mission()
+        self.assertEqual(self.settle(12), "BLOCKED")
+        self.assertFalse([path for _, path in self.hub.paths if "agent%3Adelegated" in path])
+
+    def test_changing_the_mission_label_ends_a_running_job(self):
+        self.mission()
+        self.hub.delegations = [propose()]
+        self.hub.on_job = lambda kind: kind == "delegate" and self.hub.unlabel(12, "human:mission")
+        self.assertEqual(self.cycle(12), "HOLD")
+        # The job was cut short before it could answer.
+        self.assertEqual(len(self.hub.delegations), 1)
+        self.assertEqual((self.children(), self.records("child")), ([], []))
+        self.hub.issue(7)
+        self.hub.on_job = lambda kind: kind == "implement" and self.hub.label(7, "human:mission")
+        self.hub.issues[12]["state"] = "closed"
+        self.assertEqual(self.cycle(7), "HOLD")
+        self.assertEqual(self.hub.kinds()[-1], "implement")
+        self.assertIsNone(self.hub.ref("refs/heads/issue-stage/7"))
+
+    def test_branch_that_appears_before_ours_registers_no_child_twice(self):
+        self.mission()
+        self.hub.delegations = [propose(), propose()]
+        real, raced = self.hub.before, []
+
+        def before(what):
+            if what.endswith("/git/refs") and not raced:
+                raced.append(what)
+                subprocess.run(["git", "--git-dir", self.hub.bare, "update-ref", "refs/heads/issue-stage/12",
+                                self.hub.ref("refs/heads/main")], check=True)
+            real(what)
+        self.hub.before = before
+        self.assertEqual(self.cycle(12), "SETTLING")
+        self.assertTrue(raced)
+        self.assertEqual((self.children(), self.records("child")), ([], []))
+        self.assertEqual(self.cycle(12), "DELEGATED")
+        self.assertEqual((self.children(), len(self.records("child"))), ([13], 1))
+
     def test_crash_between_record_and_issue_leaves_no_duplicate(self):
         for moment in ("before", "after"):
             with self.subTest(moment):

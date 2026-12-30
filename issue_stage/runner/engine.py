@@ -159,15 +159,20 @@ class Facts:
     @cached_property
     def children(self):
         """Issues the bot created for this Mission, in the order it recorded them."""
+        records = self.of("child")
+        if not records:
+            return []
         found = {}
+        # Each child was created after its record, so older Missions drop out of the list.
         for issue in pages(self.api, self.task.at("issues?state=all&sort=created&direction=asc&labels="
-                                                  + quote(DELEGATED, safe=""))):
+                                                  + quote(DELEGATED, safe="") + "&since="
+                                                  + quote(records[0]["created"], safe=""))):
             parent, key = mission.link(issue) or (None, None)
             if ("pull_request" not in issue and parent == self.task.number
                     and (issue["user"] or {}).get("login", "").lower() == self.task.bot.lower()
                     and (key not in found or issue["number"] < found[key]["number"])):
                 found[key] = issue
-        return [dict(record=row, issue=found[row["key"]]) for row in self.of("child") if row["key"] in found]
+        return [dict(record=row, issue=found[row["key"]]) for row in records if row["key"] in found]
 
     @cached_property
     def answered(self):
