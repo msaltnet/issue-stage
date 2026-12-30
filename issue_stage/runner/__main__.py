@@ -133,8 +133,8 @@ def project_tick(ctx, project):
             except Backoff:
                 raise
             except Exception as error:
-                if isinstance(error, Unsettled) and task.parent:
-                    # Its Mission is still registering children, which is no fault of anyone.
+                if isinstance(error, Unsettled) and (task.parent or facts.mission):
+                    # The Mission is still registering children, which is no fault of anyone.
                     settle(number, Decision(None, status="SETTLING"))
                 else:
                     hold(number, error)
